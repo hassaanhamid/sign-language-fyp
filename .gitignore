@@ -1,0 +1,9 @@
+node_modules/
+.expo/
+dist/
+android/
+ios/
+*.jks
+.env
+.DS_Store
+assets/models/sign_model.tflite

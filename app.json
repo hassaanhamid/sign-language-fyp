@@ -1,0 +1,45 @@
+{
+  "expo": {
+    "name": "SignSpeak",
+    "slug": "signspeak",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "scheme": "signspeak",
+    "userInterfaceStyle": "automatic",
+    "newArchEnabled": true,
+    "splash": {
+      "resizeMode": "contain",
+      "backgroundColor": "#0D1B2A"
+    },
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.hassaanhamid.signspeak",
+      "infoPlist": {
+        "NSCameraUsageDescription": "SignSpeak needs the camera to recognize sign language."
+      }
+    },
+    "android": {
+      "package": "com.hassaanhamid.signspeak",
+      "adaptiveIcon": {
+        "backgroundColor": "#0D1B2A"
+      },
+      "permissions": ["android.permission.CAMERA"]
+    },
+    "plugins": [
+      "expo-router",
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "minSdkVersion": 26,
+            "newArchEnabled": true
+          }
+        }
+      ],
+      "react-native-fast-tflite"
+    ],
+    "experiments": {
+      "typedRoutes": true
+    }
+  }
+}
