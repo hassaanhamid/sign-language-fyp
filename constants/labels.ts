@@ -16,4 +16,4 @@ export type SignLabel = (typeof SIGN_LABELS)[number];
 
 export const SEQUENCE_LENGTH = 30;
 export const FEATURES_PER_FRAME = 63;
-export const CONFIDENCE_THRESHOLD = 0.7;
+export const CONFIDENCE_THRESHOLD = 0.55;

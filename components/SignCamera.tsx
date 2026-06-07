@@ -11,38 +11,56 @@ type Props = {
   onTranslation?: (text: string, confidence: number) => void;
 };
 
-const SAMPLE_MS = 120;
+/** ~2.5 fps landmark samples — avoids shutter flash from rapid still captures */
+const FRAME_GAP_MS = 400;
 
 export function SignCamera({ active, facing, onTranslation }: Props) {
   const { colors } = useTheme();
   const [permission, requestPermission] = useCameraPermissions();
   const cameraRef = useRef<CameraView>(null);
-  const { ready: handsReady, error: handsError, estimate } = useHandDetector();
-  const { state, onHandKeypoints, modelLoaded } = useSignRecognizer();
+  const processingRef = useRef(false);
+  const { ready: handsReady, error: handsError, loadingMsg, estimate } = useHandDetector();
+  const { state, onHandKeypoints, modelLoaded, modelError } = useSignRecognizer();
 
   useEffect(() => {
     if (!active || !permission?.granted || !handsReady || !modelLoaded) {
       return;
     }
 
-    const id = setInterval(async () => {
-      const cam = cameraRef.current;
-      if (!cam) return;
-      try {
-        const photo = await cam.takePictureAsync({
-          quality: 0.2,
-          skipProcessing: true,
-          shutterSound: false,
-        });
-        if (!photo?.uri) return;
-        const keypoints = await estimate(photo.uri);
-        onHandKeypoints(keypoints);
-      } catch {
-        /* throttle errors while camera warms up */
-      }
-    }, SAMPLE_MS);
+    let cancelled = false;
 
-    return () => clearInterval(id);
+    const loop = async () => {
+      while (!cancelled) {
+        const cam = cameraRef.current;
+        if (cam && !processingRef.current) {
+          processingRef.current = true;
+          try {
+            const photo = await cam.takePictureAsync({
+              quality: 0.15,
+              skipProcessing: true,
+              shutterSound: false,
+              flash: 'off',
+              animateShutter: false,
+              exif: false,
+            });
+            if (photo?.uri) {
+              const keypoints = await estimate(photo.uri);
+              onHandKeypoints(keypoints);
+            }
+          } catch {
+            /* preview warming up */
+          } finally {
+            processingRef.current = false;
+          }
+        }
+        await new Promise((r) => setTimeout(r, FRAME_GAP_MS));
+      }
+    };
+
+    loop();
+    return () => {
+      cancelled = true;
+    };
   }, [
     active,
     permission?.granted,
@@ -79,25 +97,33 @@ export function SignCamera({ active, facing, onTranslation }: Props) {
     );
   }
 
+  const aiReady = modelLoaded && handsReady;
+
   return (
     <View style={styles.container}>
-      <CameraView ref={cameraRef} style={styles.camera} facing={facing} />
-      <View style={styles.overlay}>
+      <CameraView
+        ref={cameraRef}
+        style={styles.camera}
+        facing={facing}
+        flash="off"
+        animateShutter={false}
+      />
+      <View style={styles.overlay} pointerEvents="none">
         <View style={[styles.frame, { borderColor: colors.tint }]} />
         <Text style={styles.overlayText}>
-          {!modelLoaded || !handsReady
-            ? 'Loading AI…'
-            : state.status === 'no_hand'
-              ? 'Show one hand to the camera'
-              : state.bufferProgress < 1
-                ? `Buffering sign… ${Math.round(state.bufferProgress * 100)}%`
-                : state.label
-                  ? `${state.label} (${Math.round(state.confidence * 100)}%)`
-                  : 'Hold the sign steady'}
+          {!aiReady
+            ? loadingMsg || 'Loading models…'
+            : modelError
+              ? modelError
+              : state.status === 'no_hand'
+                ? 'Show one hand in the box'
+                : state.bufferProgress < 1
+                  ? `Hold sign steady… ${Math.round(state.bufferProgress * 100)}%`
+                  : state.label
+                    ? `${state.label} (${Math.round(state.confidence * 100)}%)`
+                    : 'Hold the sign ~1 second'}
         </Text>
-        {handsError ? (
-          <Text style={styles.err}>{handsError}</Text>
-        ) : null}
+        {handsError ? <Text style={styles.err}>{handsError}</Text> : null}
       </View>
     </View>
   );

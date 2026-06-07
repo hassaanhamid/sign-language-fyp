@@ -64,8 +64,20 @@ else {
     throw ("No model found in " + $HomeDir + ". Need landmarks.tflite or X_data.npy")
 }
 
+$size = (Get-Item $Dest).Length
+if ($size -lt 50000) {
+    Write-Host ""
+    Write-Host "ERROR: sign_model.tflite is only $size bytes (dummy/invalid)." -ForegroundColor Red
+    Write-Host "In Anaconda Prompt (base), run:" -ForegroundColor Yellow
+    Write-Host "  cd /d D:\dev\signspeak-app"
+    Write-Host "  python scripts\convert_keras_to_tflite.py"
+    Write-Host "  powershell -ExecutionPolicy Bypass -File .\scripts\setup.ps1"
+    exit 1
+}
+
 Write-Host ""
-Write-Host "Setup done. Next commands:"
+Write-Host "Setup done. Model size: $size bytes" -ForegroundColor Green
+Write-Host "Next commands:"
 Write-Host ('  cd "' + $AppRoot + '"')
 Write-Host "  npm install"
 Write-Host "  npx expo run:android"

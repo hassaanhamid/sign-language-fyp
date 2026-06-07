@@ -96,4 +96,6 @@ If something fails, send:
 2. Output of `npx expo run:android` (last 30 lines)
 3. Screenshot of the app error
 
+**Android build fails on Windows?** See **[BUILD_FIX.md](./BUILD_FIX.md)** — use `npm run move:short` then build from `C:\dev\signspeak-app`.
+
 Switch Cursor to **Agent mode** in this project folder if you want me to fix build errors after you run step 2.

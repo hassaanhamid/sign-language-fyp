@@ -7,7 +7,9 @@
     "scheme": "signspeak",
     "userInterfaceStyle": "automatic",
     "newArchEnabled": true,
+    "icon": "./assets/images/icon.png",
     "splash": {
+      "image": "./assets/images/splash-icon.png",
       "resizeMode": "contain",
       "backgroundColor": "#0D1B2A"
     },
@@ -21,6 +23,7 @@
     "android": {
       "package": "com.hassaanhamid.signspeak",
       "adaptiveIcon": {
+        "foregroundImage": "./assets/images/android-icon-foreground.png",
         "backgroundColor": "#0D1B2A"
       },
       "permissions": ["android.permission.CAMERA"]
@@ -28,14 +31,26 @@
     "plugins": [
       "expo-router",
       [
+        "expo-splash-screen",
+        {
+          "image": "./assets/images/splash-icon.png",
+          "imageWidth": 200,
+          "resizeMode": "contain",
+          "backgroundColor": "#0D1B2A"
+        }
+      ],
+      [
         "expo-build-properties",
         {
           "android": {
             "minSdkVersion": 26,
-            "newArchEnabled": true
+            "compileSdkVersion": 35,
+            "targetSdkVersion": 35,
+            "buildArchs": ["arm64-v8a"]
           }
         }
       ],
+      "./plugins/with-ndk26",
       "react-native-fast-tflite"
     ],
     "experiments": {

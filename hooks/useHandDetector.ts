@@ -1,7 +1,7 @@
+import '@/lib/setupTfjs';
 import * as handPoseDetection from '@tensorflow-models/hand-pose-detection';
 import '@tensorflow/tfjs-backend-cpu';
 import * as tf from '@tensorflow/tfjs';
-import * as FileSystem from 'expo-file-system';
 import jpeg from 'jpeg-js';
 import { useEffect, useRef, useState } from 'react';
 
@@ -38,13 +38,18 @@ function decodeJpegToTensor(jpegBytes: Uint8Array): tf.Tensor3D {
   return tf.tensor3d(rgb, [height, width, 3]);
 }
 
+async function loadJpegBytes(uri: string): Promise<Uint8Array> {
+  const res = await fetch(uri);
+  if (!res.ok) {
+    throw new Error(`Could not read camera frame (${res.status})`);
+  }
+  return new Uint8Array(await res.arrayBuffer());
+}
+
 /** Estimate hand from a camera snapshot URI (JPEG file). */
 export async function estimateHandsFromUri(uri: string) {
   const detector = await getDetector();
-  const base64 = await FileSystem.readAsStringAsync(uri, {
-    encoding: 'base64',
-  });
-  const raw = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+  const raw = await loadJpegBytes(uri);
   const imageTensor = decodeJpegToTensor(raw);
   try {
     const hands = await detector.estimateHands(imageTensor, {
@@ -59,13 +64,18 @@ export async function estimateHandsFromUri(uri: string) {
 export function useHandDetectorInit() {
   const [ready, setReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [loadingMsg, setLoadingMsg] = useState('Starting hand model…');
 
   useEffect(() => {
     let cancelled = false;
     (async () => {
       try {
+        setLoadingMsg('Downloading hand model (Wi‑Fi once)…');
         await getDetector();
-        if (!cancelled) setReady(true);
+        if (!cancelled) {
+          setReady(true);
+          setLoadingMsg('');
+        }
       } catch (e) {
         if (!cancelled) {
           setError(e instanceof Error ? e.message : 'Hand detector failed');
@@ -77,7 +87,7 @@ export function useHandDetectorInit() {
     };
   }, []);
 
-  return { ready, error };
+  return { ready, error, loadingMsg };
 }
 
 export function useHandDetector() {
@@ -89,6 +99,9 @@ export function useHandDetector() {
     busy.current = true;
     try {
       return await estimateHandsFromUri(uri);
+    } catch (e) {
+      console.warn('Hand estimate error', e);
+      return undefined;
     } finally {
       busy.current = false;
     }

@@ -1,3 +1,4 @@
+import '@/lib/setupTfjs';
 import CustomDrawerContent from '@/components/CustomDrawerContent';
 import { ThemeProvider } from '@/components/ThemeContext';
 import { Drawer } from 'expo-router/drawer';

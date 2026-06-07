@@ -27,7 +27,7 @@ export default function HomeScreen() {
   const [mode, setMode] = useState<Mode>('sign');
   const [facing, setFacing] = useState<'front' | 'back'>('front');
   const [inputText, setInputText] = useState('');
-  const [signWord, setSignWord] = useState<ReturnType<typeof lookupSignWord>>(null);
+  const [signWords, setSignWords] = useState<ReturnType<typeof parseSentence>>([]);
   const [unknownWords, setUnknownWords] = useState<string[]>([]);
   const [lastTranslation, setLastTranslation] = useState('');
 
@@ -39,10 +39,10 @@ export default function HomeScreen() {
     const unknown = allTokens.filter((t) => !lookupSignWord(t));
     setUnknownWords(unknown);
     if (words.length > 0) {
-      setSignWord(words[0]);
+      setSignWords(words);
       setLastTranslation(words.join(' → '));
     } else {
-      setSignWord(null);
+      setSignWords([]);
       setLastTranslation('');
     }
   };
@@ -104,7 +104,7 @@ export default function HomeScreen() {
               </TouchableOpacity>
             </>
           ) : (
-            <SignAnimation word={signWord} caption={lastTranslation || undefined} />
+            <SignAnimation words={signWords} caption={lastTranslation || undefined} />
           )}
         </View>
 
@@ -113,7 +113,7 @@ export default function HomeScreen() {
             <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
               <TextInput
                 style={[styles.input, { color: colors.text }]}
-                placeholder={`Try: ${SIGN_LABELS.slice(0, 3).join(' ')}`}
+                placeholder={`Try: ${SIGN_LABELS.slice(0, 4).join(' ')}`}
                 placeholderTextColor={colors.textSecondary}
                 multiline
                 value={inputText}
