@@ -1,4 +1,4 @@
-# Clean Android rebuild after NDK / native config changes
+# Clean rebuild after NDK or native config changes. Runs fix-android-windows first.
 $ErrorActionPreference = "Stop"
 $Root = Split-Path $PSScriptRoot -Parent
 Set-Location $Root
@@ -34,6 +34,19 @@ expoAutolinking.useExpoVersionCatalog {
 }
 '@
     Set-Content -Path $settingsGradle -Value $settings -NoNewline
+  }
+}
+
+$projectGradle = Join-Path $Root "android\build.gradle"
+if (Test-Path $projectGradle) {
+  $gradle = Get-Content $projectGradle -Raw
+  $fixed = $gradle -replace 'ndkVersion\s*=\s*"27\.1\.12297006"', 'ndkVersion = "26.1.10909125"'
+  if ($gradle -notmatch 'ndkVersion = "26\.1\.10909125"') {
+    $fixed = $gradle -replace 'ndkVersion\s*=\s*"[^"]+"', 'ndkVersion = "26.1.10909125"'
+  }
+  if ($gradle -ne $fixed) {
+    Set-Content -Path $projectGradle -Value $fixed -NoNewline
+    Write-Host "Patched android/build.gradle -> NDK 26" -ForegroundColor Yellow
   }
 }
 

@@ -1,165 +1,519 @@
+/**
+ * Camera capture for Sign→Text.
+ * Records ~8 frames during countdown, runs hand landmarks + sign classifier per frame,
+ * then returns the best prediction via onTranslation.
+ */
 import { CameraView, useCameraPermissions } from 'expo-camera';
-import React, { useEffect, useRef } from 'react';
+
+import React, { useEffect, useRef, useState } from 'react';
+
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
-import { useHandDetector } from '@/hooks/useHandDetector';
+
+import { useNativeHandLandmarks } from '@/hooks/useNativeHandLandmarks';
+
 import { useSignRecognizer } from '@/hooks/useSignRecognizer';
+
+import { handKeypointsToVector } from '@/lib/keypoints';
+
+import { delay, withTimeout } from '@/lib/withTimeout';
+
 import { useTheme } from './ThemeContext';
 
+
+
 type Props = {
-  active: boolean;
+
   facing: 'front' | 'back';
+
+  recordNonce: number;
+
   onTranslation?: (text: string, confidence: number) => void;
+
 };
 
-/** ~2.5 fps landmark samples — avoids shutter flash from rapid still captures */
-const FRAME_GAP_MS = 400;
 
-export function SignCamera({ active, facing, onTranslation }: Props) {
+
+const PHOTO_TIMEOUT_MS = 5000;
+const HAND_TIMEOUT_MS = 4000;
+const COUNTDOWN = 3;
+const COUNTDOWN_MS = 800;
+const MOTION_SAMPLES = 8;
+const SAMPLE_GAP_MS = 120;
+const MIN_HAND_SCORE = 0.3;
+
+function pickHandPictureSize(sizes: string[]): string | undefined {
+  const targetArea = 480 * 360;
+  let best: { label: string; diff: number } | undefined;
+
+  for (const label of sizes) {
+    const [w, h] = label.split('x').map(Number);
+    if (!w || !h || w < 320 || w > 960) continue;
+    const diff = Math.abs(w * h - targetArea);
+    if (!best || diff < best.diff) best = { label, diff };
+  }
+
+  return best?.label;
+}
+
+
+
+export function SignCamera({ facing, recordNonce, onTranslation }: Props) {
+
   const { colors } = useTheme();
+
   const [permission, requestPermission] = useCameraPermissions();
+
   const cameraRef = useRef<CameraView>(null);
-  const processingRef = useRef(false);
-  const { ready: handsReady, error: handsError, loadingMsg, estimate } = useHandDetector();
-  const { state, onHandKeypoints, modelLoaded, modelError } = useSignRecognizer();
+
+  const busyRef = useRef(false);
+
+  const lastRecordNonceRef = useRef(0);
+
+  const [cameraReady, setCameraReady] = useState(false);
+
+  const [pictureSize, setPictureSize] = useState<string | undefined>();
+
+
+
+  const { ready: handReady, error: handError, loadingMsg: handLoading, detectFromPhoto, resetTracking } =
+    useNativeHandLandmarks();
+
+  const {
+
+    state,
+
+    setScanProgress,
+
+    recognizeFromFrames,
+
+    failScan,
+
+    modelLoaded,
+
+    modelError,
+
+  } = useSignRecognizer();
+
+
+
+  const facingRef = useRef(facing);
+
+  facingRef.current = facing;
+
+
 
   useEffect(() => {
-    if (!active || !permission?.granted || !handsReady || !modelLoaded) {
-      return;
+
+    setCameraReady(false);
+
+    setPictureSize(undefined);
+
+  }, [facing]);
+
+
+
+  const onCameraReady = async () => {
+
+    setCameraReady(true);
+
+    try {
+
+      const sizes = (await cameraRef.current?.getAvailablePictureSizesAsync()) ?? [];
+
+      const small = pickHandPictureSize(sizes);
+
+      if (small) setPictureSize(small);
+
+    } catch {
+
+      /* default */
+
     }
+
+  };
+
+
+
+  useEffect(() => {
+    // Triggered when user taps "Record Sign" (recordNonce bumps from parent).
+    if (recordNonce <= 0 || recordNonce <= lastRecordNonceRef.current || busyRef.current) return;
+
+    if (!permission?.granted || !handReady || !modelLoaded || !cameraReady) return;
+
+    lastRecordNonceRef.current = recordNonce;
+
+
+
+    const cam = cameraRef.current;
+
+    if (!cam) return;
+
+
+
+    busyRef.current = true;
 
     let cancelled = false;
 
-    const loop = async () => {
-      while (!cancelled) {
-        const cam = cameraRef.current;
-        if (cam && !processingRef.current) {
-          processingRef.current = true;
+
+
+    (async () => {
+
+      try {
+
+        resetTracking();
+
+        // 3-2-1 countdown — user performs sign during this + recording below.
+        for (let c = COUNTDOWN; c >= 1; c--) {
+
+          if (cancelled) return;
+
+          setScanProgress(`Perform your sign… ${c}`);
+
+          await delay(COUNTDOWN_MS);
+
+        }
+
+
+
+        const motionFrames: number[][] = [];
+
+        let bestScore = 0;
+
+        let bestDebug = 'No hand in recording';
+
+        // Snap MOTION_SAMPLES photos → hand landmarks → 63-dim vectors per frame.
+        for (let i = 0; i < MOTION_SAMPLES; i++) {
+          if (cancelled) return;
+          setScanProgress(`Recording motion… ${i + 1}/${MOTION_SAMPLES}`);
+
           try {
-            const photo = await cam.takePictureAsync({
-              quality: 0.15,
-              skipProcessing: true,
-              shutterSound: false,
-              flash: 'off',
-              animateShutter: false,
-              exif: false,
-            });
+            const photo = await withTimeout(
+              cam.takePictureAsync({
+                quality: 0.35,
+                skipProcessing: true,
+                shutterSound: false,
+              }),
+              PHOTO_TIMEOUT_MS,
+              'Camera',
+            );
+
             if (photo?.uri) {
-              const keypoints = await estimate(photo.uri);
-              onHandKeypoints(keypoints);
+              try {
+                const hand = await withTimeout(
+                  detectFromPhoto(photo.uri, facingRef.current === 'front'),
+                  HAND_TIMEOUT_MS,
+                  'Hand detection',
+                );
+                if (hand.keypoints?.length && hand.score >= MIN_HAND_SCORE) {
+                  motionFrames.push(handKeypointsToVector(hand.keypoints));
+                  if (hand.score > bestScore) {
+                    bestScore = hand.score;
+                    bestDebug = hand.debug;
+                  }
+                }
+              } catch {
+                /* skip slow / failed hand frame */
+              }
             }
           } catch {
-            /* preview warming up */
-          } finally {
-            processingRef.current = false;
+            /* skip slow / failed capture */
+          }
+
+          if (i < MOTION_SAMPLES - 1) {
+            await delay(SAMPLE_GAP_MS);
           }
         }
-        await new Promise((r) => setTimeout(r, FRAME_GAP_MS));
+
+
+
+        // Classifier picks best label from the motion sequence (see useSignRecognizer).
+        await recognizeFromFrames(
+          motionFrames,
+          bestDebug,
+          bestScore,
+          false,
+        );
+
+      } catch (e) {
+
+        failScan(e instanceof Error ? e.message : 'Recording failed');
+
+      } finally {
+
+        busyRef.current = false;
+
       }
+
+    })();
+
+
+
+    return () => {
+
+      cancelled = true;
+
     };
 
-    loop();
-    return () => {
-      cancelled = true;
-    };
   }, [
-    active,
+
+    recordNonce,
+
     permission?.granted,
-    handsReady,
+
+    handReady,
+
     modelLoaded,
-    estimate,
-    onHandKeypoints,
+
+    cameraReady,
+
+    setScanProgress,
+
+    recognizeFromFrames,
+
+    failScan,
+
+    detectFromPhoto,
+    resetTracking,
   ]);
 
   useEffect(() => {
-    if (state.label && state.confidence >= 0.5) {
+
+    if (state.status === 'ready' && state.label) {
+
       onTranslation?.(state.label, state.confidence);
+
     }
-  }, [state.label, state.confidence, onTranslation]);
+
+  }, [state.status, state.label, state.confidence, onTranslation]);
+
+
+
+  const modelsReady = handReady && modelLoaded;
+
+  const overlayMain = !modelsReady
+
+    ? handLoading || modelError || 'Loading models…'
+
+    : !cameraReady
+
+      ? 'Starting camera…'
+
+      : state.status === 'scanning'
+
+        ? state.scanHint ?? 'Working…'
+
+        : state.status === 'ready' && state.label
+
+          ? `${state.label} (${Math.round(state.confidence * 100)}%)`
+
+          : state.status === 'no_hand'
+
+            ? 'No hand detected'
+
+            : state.status === 'error'
+
+              ? 'Something went wrong'
+
+              : 'Ready — tap Record Sign';
+
+
 
   if (!permission) {
+
     return (
+
       <View style={styles.center}>
+
         <ActivityIndicator color={colors.tint} />
+
       </View>
+
     );
+
   }
+
+
 
   if (!permission.granted) {
+
     return (
+
       <View style={styles.center}>
+
         <Text style={[styles.msg, { color: colors.text }]}>
+
           Camera permission is required
+
         </Text>
+
         <Text style={[styles.link, { color: colors.tint }]} onPress={requestPermission}>
+
           Grant access
+
         </Text>
+
       </View>
+
     );
+
   }
 
-  const aiReady = modelLoaded && handsReady;
+
 
   return (
+
     <View style={styles.container}>
+
       <CameraView
+
         ref={cameraRef}
+
         style={styles.camera}
+
         facing={facing}
+
         flash="off"
+
         animateShutter={false}
+
+        pictureSize={pictureSize}
+
+        onCameraReady={onCameraReady}
+
       />
+
       <View style={styles.overlay} pointerEvents="none">
+
         <View style={[styles.frame, { borderColor: colors.tint }]} />
-        <Text style={styles.overlayText}>
-          {!aiReady
-            ? loadingMsg || 'Loading models…'
-            : modelError
-              ? modelError
-              : state.status === 'no_hand'
-                ? 'Show one hand in the box'
-                : state.bufferProgress < 1
-                  ? `Hold sign steady… ${Math.round(state.bufferProgress * 100)}%`
-                  : state.label
-                    ? `${state.label} (${Math.round(state.confidence * 100)}%)`
-                    : 'Hold the sign ~1 second'}
-        </Text>
-        {handsError ? <Text style={styles.err}>{handsError}</Text> : null}
+
+        <Text style={styles.overlayText}>{overlayMain}</Text>
+
+        {state.handDebug ? (
+
+          <Text style={styles.debug}>Hand: {state.handDebug}</Text>
+
+        ) : modelsReady ? (
+
+          <Text style={styles.debug}>
+            Hand model {handReady ? '✓' : '…'} · Sign model {modelLoaded ? '✓' : '…'}
+          </Text>
+
+        ) : null}
+
+        {state.scanHint && state.status !== 'scanning' ? (
+
+          <Text style={styles.hint}>{state.scanHint}</Text>
+
+        ) : null}
+
+        {state.error ? <Text style={styles.err}>{state.error}</Text> : null}
+
+        {handError ? <Text style={styles.err}>{handError}</Text> : null}
+
       </View>
+
     </View>
+
   );
+
 }
 
+
+
 const styles = StyleSheet.create({
+
   container: { flex: 1, borderRadius: 20, overflow: 'hidden', backgroundColor: '#000' },
+
   camera: { flex: 1 },
+
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
+
   msg: { textAlign: 'center', marginBottom: 12 },
+
   link: { fontWeight: '700', fontSize: 16 },
+
   overlay: {
+
     ...StyleSheet.absoluteFillObject,
+
     alignItems: 'center',
+
     justifyContent: 'space-between',
+
     padding: 16,
+
   },
+
   frame: {
+
     width: 220,
+
     height: 220,
+
     borderWidth: 2,
+
     borderRadius: 16,
+
     borderStyle: 'dashed',
+
     marginTop: 24,
+
     opacity: 0.85,
+
   },
+
   overlayText: {
+
     color: '#fff',
+
     fontWeight: '700',
+
     fontSize: 14,
+
     backgroundColor: 'rgba(0,0,0,0.55)',
+
     paddingHorizontal: 12,
+
     paddingVertical: 8,
+
     borderRadius: 8,
-    marginBottom: 8,
+
+    marginBottom: 4,
+
     textAlign: 'center',
+
   },
-  err: { color: '#ffb4b4', fontSize: 12, marginBottom: 8 },
+
+  debug: {
+
+    color: '#9fd89f',
+
+    fontSize: 10,
+
+    marginBottom: 6,
+
+    textAlign: 'center',
+
+    paddingHorizontal: 8,
+
+  },
+
+  hint: {
+
+    color: 'rgba(255,255,255,0.75)',
+
+    fontSize: 11,
+
+    marginBottom: 8,
+
+    textAlign: 'center',
+
+    paddingHorizontal: 8,
+
+  },
+
+  err: { color: '#ffb4b4', fontSize: 12, marginBottom: 8, textAlign: 'center' },
+
 });
+
+

@@ -1,0 +1,6 @@
+# Pinned for Windows + Python 3.12 (avoid NumPy 2 / conda ABI clashes).
+numpy>=1.26.4,<2
+h5py>=3.11.0
+tensorflow>=2.16,<2.20
+scikit-learn>=1.4
+opencv-python>=4.8

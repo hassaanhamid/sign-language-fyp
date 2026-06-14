@@ -22,16 +22,18 @@ npx expo start --dev-client -c
 2. **Sign → Text:** good lighting, one hand in box, hold sign ~8–12 s until % reaches 100%.
 3. Mention: *"Generative signing from text is planned; current reverse path uses WLASL reference clips."*
 
-## Vocabulary (10 words)
+## Vocabulary (50 words)
 
-book, drink, computer, before, chair, go, who, son, cool, finish
+Top 50 WLASL glosses by training-data count: book, drink, computer, before, chair, go, clothes, who, candy, cousin, deaf, fine, help, no, thin, walk, year, yes, all, black, cool, finish, hot, like, many, mother, now, orange, table, thanksgiving, what, woman, bed, blue, bowling, can, dog, family, fish, graduate, hat, hearing, kiss, language, later, man, shirt, study, tall, white
 
-## Adding more words (up to ~50)
+## Adding / refreshing words
 
-1. Add label in `constants/labels.ts`
-2. Retrain / export model with new class count
-3. Run `extract_wlasl_gifs.py` (extend `VOCAB` list)
-4. Rebuild app
+1. Edit `scripts/wlasl_vocab.py` (`TARGET_CLASSES` order = model indices)
+2. Mirror the same list in `constants/labels.ts`
+3. Re-extract landmarks: `E:\Anaconda3\python.exe scripts\extract_landmarks_npy.py`
+4. Retrain: `E:\Anaconda3\python.exe scripts\export_landmarks_tflite.py` then `.\scripts\setup.ps1`
+5. Extract GIFs: `python scripts\extract_wlasl_gifs.py`
+6. Reload app: `npx expo start --dev-client -c`
 
 ## Troubleshooting
 

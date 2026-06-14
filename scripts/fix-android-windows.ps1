@@ -1,4 +1,4 @@
-# Windows Android native build fixes (path length + old Ninja + NDK catalog)
+# Fixes common Windows Android build issues (long paths, Ninja, NDK). Run npm run fix:android
 $ErrorActionPreference = "Stop"
 $Root = Split-Path $PSScriptRoot -Parent
 Set-Location $Root
@@ -36,6 +36,30 @@ if (Test-Path $Toml) {
     Write-Host "[!] Run npm install first (libs.versions.toml missing)" -ForegroundColor Yellow
 }
 
+# 3b) Pin NDK 26 in android/build.gradle (prebuild writes 27.x here)
+$ProjectGradle = Join-Path $Root "android\build.gradle"
+if (Test-Path $ProjectGradle) {
+    $gradle = Get-Content $ProjectGradle -Raw
+    $newGradle = $gradle -replace 'ndkVersion\s*=\s*"27\.1\.12297006"', 'ndkVersion = "26.1.10909125"'
+    if ($gradle -notmatch 'ndkVersion = "26\.1\.10909125"') {
+        $newGradle = $gradle -replace 'ndkVersion\s*=\s*"[^"]+"', 'ndkVersion = "26.1.10909125"'
+    }
+    if ($gradle -ne $newGradle) {
+        Set-Content -Path $ProjectGradle -Value $newGradle -NoNewline
+        Write-Host "[OK] Patched android/build.gradle -> NDK 26.1.10909125" -ForegroundColor Green
+    } else {
+        Write-Host "[OK] android/build.gradle already uses NDK 26" -ForegroundColor Green
+    }
+    $Props = Join-Path $Root "android\gradle.properties"
+    if (Test-Path $Props) {
+        $propsText = Get-Content $Props -Raw
+        if ($propsText -notmatch 'android\.ndkVersion') {
+            Add-Content -Path $Props -Value "android.ndkVersion=26.1.10909125"
+            Write-Host "[OK] Added android.ndkVersion to gradle.properties" -ForegroundColor Green
+        }
+    }
+}
+
 # 4) Upgrade Ninja bundled with Android SDK CMake (v1.10 breaks on long paths)
 $sdk = $env:ANDROID_HOME
 if (-not $sdk) { $sdk = $env:ANDROID_SDK_ROOT }
@@ -65,7 +89,8 @@ if (-not (Test-Path $ninjaExe)) {
 
 # 5) Wipe native caches (stale .cxx after NDK / path changes)
 Write-Host "Cleaning native caches ..."
-Remove-Item -Recurse -Force (Join-Path $Root "android") -ErrorAction SilentlyContinue
+Remove-Item -Recurse -Force (Join-Path $Root "android\app\.cxx") -ErrorAction SilentlyContinue
+Remove-Item -Recurse -Force (Join-Path $Root "android\.gradle") -ErrorAction SilentlyContinue
 Get-ChildItem -Path (Join-Path $Root "node_modules") -Recurse -Directory -Filter ".cxx" -ErrorAction SilentlyContinue |
     ForEach-Object { Remove-Item -Recurse -Force $_.FullName -ErrorAction SilentlyContinue }
 

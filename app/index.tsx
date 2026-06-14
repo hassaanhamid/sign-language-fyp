@@ -1,12 +1,17 @@
+/**
+ * Home screen — SignSpeak translator.
+ * Two modes: Sign→Text (camera) and Text→Sign (type a sentence, play GIFs).
+ * Camera uses SignCamera; text mode uses parseSentence + SignAnimation.
+ */
+import { AppHeader } from '@/components/AppHeader';
 import { SignAnimation } from '@/components/SignAnimation';
 import { SignCamera } from '@/components/SignCamera';
 import { useTheme } from '@/components/ThemeContext';
 import { SIGN_LABELS } from '@/constants/labels';
 import { lookupSignWord, parseSentence } from '@/constants/signAssets';
 import { Ionicons } from '@expo/vector-icons';
-import { DrawerActions } from '@react-navigation/native';
-import { useNavigation } from 'expo-router';
-import React, { useMemo, useState } from 'react';
+import { useCameraPermissions } from 'expo-camera';
+import React, { useEffect, useState } from 'react';
 import {
   KeyboardAvoidingView,
   Platform,
@@ -22,20 +27,30 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 type Mode = 'sign' | 'text';
 
 export default function HomeScreen() {
-  const navigation = useNavigation();
-  const { colors, toggleTheme } = useTheme();
+  const { colors } = useTheme();
+  const [permission, requestPermission] = useCameraPermissions();
   const [mode, setMode] = useState<Mode>('sign');
-  const [facing, setFacing] = useState<'front' | 'back'>('front');
+  const [facing, setFacing] = useState<'front' | 'back'>('back');
   const [inputText, setInputText] = useState('');
   const [signWords, setSignWords] = useState<ReturnType<typeof parseSentence>>([]);
   const [unknownWords, setUnknownWords] = useState<string[]>([]);
   const [lastTranslation, setLastTranslation] = useState('');
+  const [recordNonce, setRecordNonce] = useState(0);
 
-  const vocabHint = useMemo(() => SIGN_LABELS.join(', '), []);
+  useEffect(() => {
+    if (mode === 'sign' && permission && !permission.granted) {
+      requestPermission();
+    }
+  }, [mode, permission, requestPermission]);
+
+  const switchMode = (next: Mode) => {
+    setRecordNonce(0);
+    setMode(next);
+  };
 
   const onTranslateText = () => {
     const words = parseSentence(inputText);
-    const allTokens = inputText.trim().toLowerCase().split(/\s+/);
+    const allTokens = inputText.trim().toLowerCase().split(/\s+/).filter(Boolean);
     const unknown = allTokens.filter((t) => !lookupSignWord(t));
     setUnknownWords(unknown);
     if (words.length > 0) {
@@ -49,56 +64,42 @@ export default function HomeScreen() {
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]}>
+      <AppHeader title="Translator" />
       <KeyboardAvoidingView
         style={styles.flex}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
-        <View style={styles.header}>
-          <TouchableOpacity
-            onPress={() => navigation.dispatch(DrawerActions.openDrawer())}
-          >
-            <Ionicons name="menu" size={28} color={colors.icon} />
-          </TouchableOpacity>
-          <Text style={[styles.headerTitle, { color: colors.text }]}>
-            SignSpeak Translator
-          </Text>
-          <TouchableOpacity onPress={toggleTheme}>
-            <Ionicons name="contrast" size={26} color={colors.icon} />
-          </TouchableOpacity>
-        </View>
-
         <View style={styles.toggleRow}>
           <Toggle
             label="Sign → Text"
             active={mode === 'sign'}
-            onPress={() => setMode('sign')}
+            onPress={() => switchMode('sign')}
             colors={colors}
           />
           <Toggle
             label="Text → Sign"
             active={mode === 'text'}
-            onPress={() => setMode('text')}
+            onPress={() => switchMode('text')}
             colors={colors}
           />
         </View>
 
-        <View style={[styles.preview, { backgroundColor: colors.card }]}>
+        <View style={[styles.preview, { backgroundColor: colors.card, borderColor: colors.border }]}>
           {mode === 'sign' ? (
             <>
               <SignCamera
-                active={mode === 'sign'}
                 facing={facing}
+                recordNonce={recordNonce}
                 onTranslation={(word, conf) =>
                   setLastTranslation(
-                    conf >= 0.7 ? word : `${word}? (${Math.round(conf * 100)}%)`,
+                    conf >= 0.35 ? word : `${word}? (${Math.round(conf * 100)}%)`,
                   )
                 }
               />
               <TouchableOpacity
                 style={styles.flip}
-                onPress={() =>
-                  setFacing((f) => (f === 'front' ? 'back' : 'front'))
-                }
+                onPress={() => setFacing((f) => (f === 'front' ? 'back' : 'front'))}
+                hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
               >
                 <Ionicons name="camera-reverse" size={22} color="#fff" />
               </TouchableOpacity>
@@ -108,12 +109,17 @@ export default function HomeScreen() {
           )}
         </View>
 
-        <ScrollView style={styles.bottom} keyboardShouldPersistTaps="handled">
+        <ScrollView
+          style={styles.bottom}
+          contentContainerStyle={styles.bottomContent}
+          keyboardShouldPersistTaps="handled"
+        >
           {mode === 'text' ? (
             <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+              <Text style={[styles.cardLabel, { color: colors.textSecondary }]}>ENGLISH TEXT</Text>
               <TextInput
-                style={[styles.input, { color: colors.text }]}
-                placeholder={`Try: ${SIGN_LABELS.slice(0, 4).join(' ')}`}
+                style={[styles.input, { color: colors.text, borderColor: colors.border }]}
+                placeholder={`e.g. ${SIGN_LABELS.slice(0, 3).join(' ')}`}
                 placeholderTextColor={colors.textSecondary}
                 multiline
                 value={inputText}
@@ -128,23 +134,29 @@ export default function HomeScreen() {
               </TouchableOpacity>
               {unknownWords.length > 0 ? (
                 <Text style={[styles.warn, { color: colors.danger }]}>
-                  Unknown words (not in model): {unknownWords.join(', ')}
+                  Not in vocabulary: {unknownWords.join(', ')}
                 </Text>
               ) : null}
               <Text style={[styles.hint, { color: colors.textSecondary }]}>
-                Vocabulary: {vocabHint}
+                See Vocabulary in the menu for all {SIGN_LABELS.length} supported words.
               </Text>
             </View>
           ) : (
             <View style={[styles.resultCard, { borderColor: colors.tint, backgroundColor: colors.card }]}>
-              <Text style={[styles.resultLabel, { color: colors.textSecondary }]}>
-                TRANSLATION
+              <TouchableOpacity
+                style={[styles.actionBtn, { backgroundColor: colors.tint }]}
+                onPress={() => setRecordNonce((n) => n + 1)}
+              >
+                <Ionicons name="videocam" size={20} color="#fff" />
+                <Text style={styles.btnText}>Record Sign</Text>
+              </TouchableOpacity>
+              <Text style={[styles.scanHelp, { color: colors.textSecondary }]}>
+                Tap Record Sign when ready. Perform the full sign during the countdown and keep one
+                hand inside the box with plain background and good lighting.
               </Text>
+              <Text style={[styles.resultLabel, { color: colors.textSecondary }]}>TRANSLATION</Text>
               <Text style={[styles.resultText, { color: colors.tint }]}>
                 {lastTranslation || 'Waiting for sign…'}
-              </Text>
-              <Text style={[styles.hint, { color: colors.textSecondary }]}>
-                Trained signs: {vocabHint}
               </Text>
             </View>
           )}
@@ -172,11 +184,11 @@ function Toggle({
         styles.toggle,
         {
           backgroundColor: active ? colors.tint : colors.card,
-          borderColor: colors.border,
+          borderColor: active ? colors.tint : colors.border,
         },
       ]}
     >
-      <Text style={{ color: active ? '#fff' : colors.text, fontWeight: '700' }}>
+      <Text style={{ color: active ? '#fff' : colors.text, fontWeight: '700', fontSize: 14 }}>
         {label}
       </Text>
     </TouchableOpacity>
@@ -186,27 +198,20 @@ function Toggle({
 const styles = StyleSheet.create({
   safe: { flex: 1 },
   flex: { flex: 1 },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 20,
-    paddingVertical: 12,
-  },
-  headerTitle: { fontSize: 16, fontWeight: '800' },
-  toggleRow: { flexDirection: 'row', paddingHorizontal: 16, gap: 10, marginBottom: 8 },
+  toggleRow: { flexDirection: 'row', paddingHorizontal: 16, gap: 10, marginTop: 8, marginBottom: 8 },
   toggle: {
     flex: 1,
     paddingVertical: 12,
     borderRadius: 12,
     alignItems: 'center',
-    borderWidth: 1,
+    borderWidth: 1.5,
   },
   preview: {
-    height: 360,
+    height: 340,
     marginHorizontal: 16,
     borderRadius: 20,
     overflow: 'hidden',
+    borderWidth: 1,
   },
   flip: {
     position: 'absolute',
@@ -215,36 +220,50 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(0,0,0,0.45)',
     padding: 10,
     borderRadius: 24,
+    zIndex: 2,
   },
-  bottom: { flex: 1, padding: 16 },
-  card: {
-    borderRadius: 16,
-    padding: 16,
+  bottom: { flex: 1 },
+  bottomContent: { padding: 16, paddingBottom: 24 },
+  card: { borderRadius: 16, padding: 16, borderWidth: 1 },
+  cardLabel: { fontSize: 11, fontWeight: '800', letterSpacing: 1.5, marginBottom: 8 },
+  input: {
+    fontSize: 16,
+    minHeight: 88,
+    textAlignVertical: 'top',
     borderWidth: 1,
-    minHeight: 160,
+    borderRadius: 12,
+    padding: 12,
   },
-  input: { fontSize: 16, minHeight: 90, textAlignVertical: 'top' },
   btn: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    paddingVertical: 12,
-    borderRadius: 10,
+    paddingVertical: 14,
+    borderRadius: 12,
     marginTop: 12,
-    alignSelf: 'flex-end',
-    paddingHorizontal: 20,
   },
-  btnText: { color: '#fff', fontWeight: '800' },
+  btnText: { color: '#fff', fontWeight: '800', fontSize: 15 },
   warn: { marginTop: 10, fontSize: 13 },
-  hint: { marginTop: 10, fontSize: 12, lineHeight: 18 },
+  hint: { marginTop: 12, fontSize: 12, lineHeight: 18 },
   resultCard: {
     borderRadius: 16,
     padding: 20,
-    borderWidth: 1,
-    borderStyle: 'dashed',
+    borderWidth: 1.5,
     alignItems: 'center',
   },
+  actionBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 14,
+    paddingHorizontal: 28,
+    borderRadius: 12,
+    marginBottom: 8,
+    width: '100%',
+  },
+  scanHelp: { fontSize: 12, textAlign: 'center', marginBottom: 16, lineHeight: 18 },
   resultLabel: { fontSize: 11, letterSpacing: 2, fontWeight: '700' },
   resultText: { fontSize: 28, fontWeight: '900', marginTop: 8, textAlign: 'center' },
 });

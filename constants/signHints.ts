@@ -1,7 +1,11 @@
+/**
+ * Optional short descriptions for each sign (UI hints / demo copy).
+ * Not used by the ML pipeline.
+ */
 import type { SignLabel } from './labels';
 
-/** Short motion cue until GIF/MP4 assets are added under assets/signs/. */
-export const SIGN_HINTS: Record<SignLabel, string> = {
+/** Optional motion cues for demo fallback text. */
+export const SIGN_HINTS: Partial<Record<SignLabel, string>> = {
   book: 'Hands open like opening a book',
   drink: 'C-shaped hand to mouth',
   computer: 'Type on keyboard with both hands',
@@ -9,7 +13,6 @@ export const SIGN_HINTS: Record<SignLabel, string> = {
   chair: 'Outline chair seat and back',
   go: 'Point or wave forward',
   who: 'Circle index finger near cheek',
-  son: 'Tap chin then move forward',
   cool: 'Fingers brush up from arm',
   finish: 'Wrist twist with flat hands',
 };

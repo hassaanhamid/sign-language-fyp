@@ -1,16 +1,15 @@
 const {
+  withAppBuildGradle,
   withGradleProperties,
   withSettingsGradle,
-  withAppBuildGradle,
+  withProjectBuildGradle,
 } = require('@expo/config-plugins');
 
 const NDK_VERSION = '26.1.10909125';
-const PATCH_MARKER = 'SignSpeak: patch std::format';
 
 /**
- * Expo SDK 54 ignores ndkVersion in expo-build-properties.
- * NDK comes from react-native/gradle/libs.versions.toml (27.x) via expoLibs catalog.
- * Also patches graphicsConversions.h before every CMake build (NDK 26 / std::format).
+ * Expo config plugin — pin Android NDK to 26 (RN 0.81 compatibility).
+ * Applied at prebuild; also see scripts/patch-rn-android.js.
  */
 function withNdk26(config) {
   config = withGradleProperties(config, (config) => {
@@ -34,6 +33,19 @@ function withNdk26(config) {
         value: 'arm64-v8a',
       });
     }
+    const upsert = (key, value) => {
+      const existing = config.modResults.find(
+        (item) => item.type === 'property' && item.key === key,
+      );
+      if (existing) {
+        existing.value = value;
+      } else {
+        config.modResults.push({ type: 'property', key, value });
+      }
+    };
+    upsert('org.gradle.parallel', 'false');
+    upsert('org.gradle.workers.max', '1');
+    upsert('kotlin.compiler.execution.strategy', 'in-process');
     return config;
   });
 
@@ -53,29 +65,62 @@ function withNdk26(config) {
     return config;
   });
 
-  config = withAppBuildGradle(config, (config) => {
+  config = withProjectBuildGradle(config, (config) => {
     let contents = config.modResults.contents;
-    if (contents.includes(PATCH_MARKER)) {
-      return config;
+    contents = contents.replace(
+      /ndkVersion\s*=\s*"27\.1\.12297006"/g,
+      `ndkVersion = "${NDK_VERSION}"`,
+    );
+    if (!contents.includes(`ndkVersion = "${NDK_VERSION}"`)) {
+      contents = contents.replace(
+        /ndkVersion\s*=\s*"[^"]+"/,
+        `ndkVersion = "${NDK_VERSION}"`,
+      );
     }
+    config.modResults.contents = contents;
+    return config;
+  });
 
-    contents += `
+  config = withProjectBuildGradle(config, (config) => {
+    const marker = '// signspeak-patch-rn-headers';
+    if (!config.modResults.contents.includes(marker)) {
+      config.modResults.contents += `
 
-// ${PATCH_MARKER} before CMake (NDK 26 has no std::format)
-afterEvaluate {
-    tasks.configureEach { task ->
-        if (task.name.contains("buildCMake")) {
-            task.doFirst {
-                exec {
-                    workingDir rootDir.parentFile
-                    commandLine "node", "scripts/patch-rn-android.js"
-                }
-            }
-        }
-    }
+${marker}
+def signspeakPatchRnHeaders = {
+  exec {
+    workingDir rootDir.parentFile
+    commandLine "node", "scripts/patch-rn-android.js", "--no-wipe"
+  }
+}
+
+gradle.taskGraph.beforeTask { task ->
+  def n = task.name.toLowerCase()
+  if (n.contains("configurecmake") || n.contains("buildcmake") || n.contains("externalnativebuild")) {
+    signspeakPatchRnHeaders()
+  }
+}
+
+tasks.register("signspeakPatchRnHeaders") {
+  outputs.upToDateWhen { false }
+  doLast { signspeakPatchRnHeaders() }
 }
 `;
-    config.modResults.contents = contents;
+    }
+    return config;
+  });
+
+  config = withAppBuildGradle(config, (config) => {
+    const marker = '// signspeak-patch-rn-headers';
+    if (!config.modResults.contents.includes(marker)) {
+      config.modResults.contents += `
+
+${marker}
+tasks.named("preBuild").configure {
+  dependsOn(rootProject.tasks.named("signspeakPatchRnHeaders"))
+}
+`;
+    }
     return config;
   });
 

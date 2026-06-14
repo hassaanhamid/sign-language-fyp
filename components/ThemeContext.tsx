@@ -1,9 +1,14 @@
+/**
+ * Light/dark theme colors and toggle.
+ * useTheme() is used across screens for consistent styling.
+ */
 import React, { createContext, useContext, useState } from 'react';
 
 export const Colors = {
   dark: {
     background: '#0D1B2A',
     card: '#1B2838',
+    header: '#152536',
     text: '#FFFFFF',
     textSecondary: '#A8B8C8',
     tint: '#2196F3',
@@ -13,13 +18,14 @@ export const Colors = {
     success: '#81C784',
   },
   light: {
-    background: '#F0F4F8',
+    background: '#F4F8FC',
     card: '#FFFFFF',
-    text: '#0D1B2A',
+    header: '#FFFFFF',
+    text: '#0B2D5C',
     textSecondary: '#5A6B7D',
     tint: '#1565C0',
-    icon: '#0D1B2A',
-    border: '#D0DCE8',
+    icon: '#0B2D5C',
+    border: '#C5D5E8',
     danger: '#C62828',
     success: '#2E7D32',
   },
@@ -38,7 +44,7 @@ const ThemeContext = createContext<ThemeContextType>({
 });
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
-  const [theme, setTheme] = useState<'dark' | 'light'>('dark');
+  const [theme, setTheme] = useState<'dark' | 'light'>('light');
   const toggleTheme = () =>
     setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
   const colors = Colors[theme];

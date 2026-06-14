@@ -1,9 +1,14 @@
-# Model file
+# Model files (committed to Git)
 
-Run from project root:
+| File | Role |
+|------|------|
+| `sign_model.tflite` | 15-class sign classifier — input shape `(1, 30, 63)` |
+| `hand_landmark_lite.tflite` | MediaPipe hand landmark detector — input `(1, 224, 224, 3)` |
+
+If missing after clone, run from project root:
 
 ```powershell
 .\scripts\setup.ps1
 ```
 
-This creates `sign_model.tflite` here from your `landmarks.tflite` or `X_data.npy`.
+Setup verifies existing files or downloads / copies them.

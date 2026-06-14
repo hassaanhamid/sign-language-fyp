@@ -1,6 +1,6 @@
 /**
- * TensorFlow.js on React Native has no default platform — model load uses
- * env().platform.fetch, which is undefined without this setup.
+ * TensorFlow.js platform shim for React Native (fetch + encode/decode).
+ * Required if mediapipeHandDetector.ts is used; not needed for native TFLite path.
  */
 import { fetch } from 'expo/fetch';
 import * as tf from '@tensorflow/tfjs';

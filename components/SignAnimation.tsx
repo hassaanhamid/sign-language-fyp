@@ -1,8 +1,12 @@
+/**
+ * Text→Sign playback — shows WLASL GIFs one word at a time.
+ * Used when the user types a sentence on the home screen.
+ */
 import type { SignLabel } from '@/constants/labels';
 import { SIGN_MEDIA } from '@/constants/signAssets';
 import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useTheme } from './ThemeContext';
 
@@ -43,22 +47,19 @@ export function SignAnimation({ words, caption }: Props) {
 
   const word = words[index];
   const media = SIGN_MEDIA[word];
-  const mediaKey = useRef(`${word}-${index}`);
-
-  useEffect(() => {
-    mediaKey.current = `${word}-${index}-${Date.now()}`;
-  }, [word, index]);
 
   return (
     <View style={styles.wrap}>
       <View style={[styles.box, { borderColor: colors.tint, backgroundColor: colors.card }]}>
         {media ? (
           <Image
-            key={mediaKey.current}
+            key={`${word}-${index}`}
+            recyclingKey={`${word}-${index}`}
             source={media}
             style={styles.media}
             contentFit="contain"
             autoplay
+            cachePolicy="memory-disk"
           />
         ) : (
           <Text style={{ color: colors.textSecondary }}>Missing clip for {word}</Text>
@@ -93,29 +94,6 @@ export function SignAnimation({ words, caption }: Props) {
         </View>
       ) : null}
 
-      <View style={styles.wordRow}>
-        {words.map((w, i) => (
-          <TouchableOpacity
-            key={`${w}-${i}`}
-            onPress={() => {
-              setPlaying(false);
-              setIndex(i);
-            }}
-            style={[
-              styles.chip,
-              {
-                backgroundColor: i === index ? colors.tint : colors.card,
-                borderColor: colors.border,
-              },
-            ]}
-          >
-            <Text style={{ color: i === index ? '#fff' : colors.text, fontWeight: '700' }}>
-              {w}
-            </Text>
-          </TouchableOpacity>
-        ))}
-      </View>
-
       {caption ? (
         <Text style={[styles.caption, { color: colors.text }]}>{caption}</Text>
       ) : null}
@@ -124,10 +102,11 @@ export function SignAnimation({ words, caption }: Props) {
 }
 
 const styles = StyleSheet.create({
-  wrap: { alignItems: 'center', width: '100%', paddingHorizontal: 4 },
+  wrap: { flex: 1, alignItems: 'center', width: '100%', paddingHorizontal: 8, paddingVertical: 8 },
   box: {
     width: '100%',
-    height: 280,
+    flex: 1,
+    minHeight: 260,
     borderRadius: 16,
     borderWidth: 2,
     overflow: 'hidden',
@@ -151,6 +130,4 @@ const styles = StyleSheet.create({
   caption: { marginTop: 10, fontSize: 15, fontWeight: '700', textAlign: 'center' },
   controls: { flexDirection: 'row', alignItems: 'center', gap: 16, marginTop: 10 },
   step: { fontSize: 14, fontWeight: '700' },
-  wordRow: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 8, marginTop: 10 },
-  chip: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 16, borderWidth: 1 },
 });

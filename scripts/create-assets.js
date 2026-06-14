@@ -57,15 +57,20 @@ function solidPng(width, height, r, g, b) {
 }
 
 const outDir = path.join(__dirname, '..', 'assets', 'images');
+const logoPath = path.join(__dirname, '..', 'assets', 'signspeak-logo.png');
 fs.mkdirSync(outDir, { recursive: true });
 
-// SignSpeak blue #2196F3 on dark #0D1B2A splash background (icon = blue square)
-const icon = solidPng(512, 512, 0x21, 0x96, 0xf3);
-const splash = solidPng(512, 512, 0x21, 0x96, 0xf3);
-
-fs.writeFileSync(path.join(outDir, 'icon.png'), icon);
-fs.writeFileSync(path.join(outDir, 'splash-icon.png'), splash);
-fs.writeFileSync(path.join(outDir, 'android-icon-foreground.png'), icon);
-fs.writeFileSync(path.join(outDir, 'favicon.png'), solidPng(48, 48, 0x21, 0x96, 0xf3));
-
-console.log('Created assets/images/*.png');
+if (fs.existsSync(logoPath)) {
+  const { execFileSync } = require('child_process');
+  const py = process.env.SIGNPEAK_PYTHON || 'python';
+  execFileSync(py, [path.join(__dirname, 'prepare-app-icons.py')], { stdio: 'inherit' });
+  console.log('Created assets/images/*.png from signspeak-logo.png');
+} else {
+  // Fallback placeholder when logo not present yet
+  const icon = solidPng(512, 512, 0x21, 0x96, 0xf3);
+  fs.writeFileSync(path.join(outDir, 'icon.png'), icon);
+  fs.writeFileSync(path.join(outDir, 'splash-icon.png'), icon);
+  fs.writeFileSync(path.join(outDir, 'android-icon-foreground.png'), icon);
+  fs.writeFileSync(path.join(outDir, 'favicon.png'), solidPng(48, 48, 0x21, 0x96, 0xf3));
+  console.log('Created placeholder assets/images/*.png');
+}

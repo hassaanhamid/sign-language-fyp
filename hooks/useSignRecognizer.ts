@@ -1,43 +1,82 @@
+/**
+ * Hook — loads sign_model.tflite and classifies a 30×63 landmark sequence.
+ * Collects frames in SignCamera, applies confidence/margin thresholds, returns a gloss label.
+ */
 import { useTensorflowModel } from 'react-native-fast-tflite';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   CONFIDENCE_THRESHOLD,
-  FEATURES_PER_FRAME,
+  MIN_CONFIDENCE_MARGIN,
+  MIN_MOTION_FRAMES,
   SEQUENCE_LENGTH,
   SIGN_LABELS,
 } from '@/constants/labels';
 import {
-  argmax,
-  handKeypointsToVector,
-  SequenceBuffer,
+  argmaxWithMargin,
+  buildSignSequence,
   sequenceToTensor,
 } from '@/lib/keypoints';
-import type { Keypoint } from '@tensorflow-models/hand-pose-detection';
 import { Asset } from 'expo-asset';
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const MODEL = require('../assets/models/sign_model.tflite');
 
-/** Real exported model is usually > 80 KB; dummy placeholder is ~26 KB */
-const MIN_MODEL_BYTES = 50_000;
+const MIN_MODEL_BYTES = 20_000;
 
 export type RecognitionState = {
   label: string;
   confidence: number;
-  bufferProgress: number;
-  status: 'loading' | 'ready' | 'no_hand' | 'error';
+  status: 'loading' | 'idle' | 'scanning' | 'no_hand' | 'ready' | 'error';
+  scanHint?: string;
+  handDebug?: string;
   error?: string;
 };
 
+async function runClassifier(
+  model: NonNullable<ReturnType<typeof useTensorflowModel>['model']>,
+  sequence: number[][],
+): Promise<number[]> {
+  const outputs = await model.run([sequenceToTensor(sequence)]);
+  return Array.from(outputs[0] as Float32Array);
+}
+
+/** Try normal + mirrored sequence; keep the sharper prediction. */
+async function classifyBestMirror(
+  model: NonNullable<ReturnType<typeof useTensorflowModel>['model']>,
+  rawFrames: number[][],
+  mirrorX: boolean,
+): Promise<number[]> {
+  const variants = [
+    buildSignSequence(rawFrames, SEQUENCE_LENGTH, mirrorX),
+    buildSignSequence(rawFrames, SEQUENCE_LENGTH, !mirrorX),
+  ].filter((s) => s.length > 0);
+
+  if (variants.length === 0) return [];
+
+  let bestProbs = await runClassifier(model, variants[0]!);
+  let bestScore =
+    argmaxWithMargin(bestProbs).confidence + argmaxWithMargin(bestProbs).margin * 0.5;
+
+  for (let i = 1; i < variants.length; i++) {
+    const probs = await runClassifier(model, variants[i]!);
+    const { confidence, margin } = argmaxWithMargin(probs);
+    const score = confidence + margin * 0.5;
+    if (score > bestScore) {
+      bestScore = score;
+      bestProbs = probs;
+    }
+  }
+
+  return bestProbs;
+}
+
 export function useSignRecognizer() {
   const tfModel = useTensorflowModel(MODEL);
-  const bufferRef = useRef(new SequenceBuffer(SEQUENCE_LENGTH, FEATURES_PER_FRAME));
   const lastStableRef = useRef('');
   const [modelError, setModelError] = useState<string | null>(null);
   const [state, setState] = useState<RecognitionState>({
     label: '',
     confidence: 0,
-    bufferProgress: 0,
     status: 'loading',
   });
 
@@ -64,103 +103,111 @@ export function useSignRecognizer() {
     };
   }, []);
 
-  const runInference = useCallback(
-    (sequence: number[][]): { label: string; confidence: number } | null => {
-      if (!tfModel.model || modelError) return null;
-      try {
-        const input = sequenceToTensor(sequence);
-        const outputs = tfModel.model.run([input]);
-        const probs = Array.from(outputs[0] as Float32Array);
-        if (probs.length !== SIGN_LABELS.length) {
-          setModelError('Wrong model shape — re-run setup.ps1');
-          return null;
-        }
-        const { index, confidence } = argmax(probs);
-        const label = SIGN_LABELS[index] ?? 'unknown';
-        return { label, confidence };
-      } catch (e) {
-        console.warn('TFLite run failed', e);
-        return null;
-      }
-    },
-    [tfModel.model, modelError],
-  );
+  useEffect(() => {
+    if (tfModel.model && !modelError) {
+      setState((s) =>
+        s.status === 'loading'
+          ? {
+              ...s,
+              status: 'idle',
+              scanHint: 'Tap Record Sign and perform the full sign during countdown + recording',
+            }
+          : s,
+      );
+    }
+  }, [tfModel.model, modelError]);
 
-  const onHandKeypoints = useCallback(
-    (keypoints: Keypoint[] | undefined) => {
+  const setScanProgress = useCallback((message: string) => {
+    setState((s) => ({ ...s, status: 'scanning', scanHint: message }));
+  }, []);
+
+  const recognizeFromFrames = useCallback(
+    async (
+      rawFrames: number[][],
+      handDebug: string,
+      handScore = 0,
+      mirrorX = false,
+    ) => {
       if (!tfModel.model) {
         setState((s) => ({ ...s, status: 'loading' }));
         return;
       }
 
-      const frame = handKeypointsToVector(keypoints);
-      const hasHand = keypoints && keypoints.length > 0;
-      const sequence = bufferRef.current.push(frame);
-      const bufferProgress = bufferRef.current.fillRatio;
-
-      if (!hasHand) {
+      const validCount = rawFrames.filter((f) => f.some((v) => Math.abs(v) > 1e-4)).length;
+      if (validCount < MIN_MOTION_FRAMES) {
         setState({
           label: lastStableRef.current,
           confidence: 0,
-          bufferProgress,
           status: 'no_hand',
+          handDebug,
+          scanHint:
+            validCount > 0
+              ? `Only ${validCount} hand frames — keep one hand in the box for the full recording`
+              : handScore > 0
+                ? 'Hand weak — move closer, plain background, one hand in box'
+                : 'No hand detected — perform sign during the recording window',
         });
         return;
       }
 
-      if (!sequence) {
-        setState({
-          label: lastStableRef.current,
-          confidence: 0,
-          bufferProgress,
-          status: 'ready',
-        });
-        return;
-      }
+      setScanProgress('Classifying sign…');
 
-      const result = runInference(sequence);
-      if (!result) {
+      try {
+        // Try normal + mirrored sequence; require confidence + margin thresholds.
+        const probs = await classifyBestMirror(tfModel.model, rawFrames, mirrorX);
+
+        if (probs.length !== SIGN_LABELS.length) {
+          setModelError('Wrong model shape — re-run setup.ps1');
+          return;
+        }
+
+        const { index, confidence, margin } = argmaxWithMargin(probs);
+        const bestLabel = SIGN_LABELS[index] ?? 'unknown';
+        const confident =
+          confidence >= CONFIDENCE_THRESHOLD && margin >= MIN_CONFIDENCE_MARGIN;
+
+        if (confident) {
+          lastStableRef.current = bestLabel;
+        }
+
+        setState({
+          label: confident ? bestLabel : lastStableRef.current,
+          confidence,
+          status: confident ? 'ready' : 'no_hand',
+          handDebug: `${handDebug} · ${validCount} motion frames`,
+          scanHint: confident
+            ? undefined
+            : `Uncertain (${Math.round(confidence * 100)}% ${bestLabel}) — slower sign, plain background`,
+        });
+      } catch (e) {
+        console.warn('Sign model failed', e);
         setState({
           label: lastStableRef.current,
           confidence: 0,
-          bufferProgress: 1,
           status: 'error',
-          error: modelError ?? 'Model inference failed',
+          error: 'Sign classifier failed',
+          handDebug,
         });
-        return;
       }
-
-      let display = lastStableRef.current;
-      if (result.confidence >= CONFIDENCE_THRESHOLD) {
-        display = result.label;
-        lastStableRef.current = result.label;
-      }
-
-      setState({
-        label: display,
-        confidence: result.confidence,
-        bufferProgress: 1,
-        status: 'ready',
-      });
     },
-    [runInference, tfModel.model, modelError],
+    [tfModel.model, setScanProgress],
   );
 
-  const reset = useCallback(() => {
-    bufferRef.current.reset();
-    lastStableRef.current = '';
+  const failScan = useCallback((message: string) => {
     setState({
-      label: '',
+      label: lastStableRef.current,
       confidence: 0,
-      bufferProgress: 0,
-      status: tfModel.model ? 'ready' : 'loading',
+      status: 'error',
+      error: message,
+      scanHint: 'Tap Record Sign to try again',
     });
-  }, [tfModel.model]);
+  }, []);
 
   return {
     state,
-    onHandKeypoints,
-    reset,
+    setScanProgress,
+    recognizeFromFrames,
+    failScan,
     modelLoaded: !!tfModel.model && !modelError,
     modelError,
   };

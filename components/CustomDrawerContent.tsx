@@ -1,65 +1,75 @@
+/** Side drawer menu — links to Translator, Vocabulary, and How to Use. */
+import { useTheme } from '@/components/ThemeContext';
 import { Ionicons } from '@expo/vector-icons';
-import { DrawerContentScrollView } from '@react-navigation/drawer';
+import {
+  DrawerContentComponentProps,
+  DrawerContentScrollView,
+  DrawerItem,
+} from '@react-navigation/drawer';
+import { Image } from 'expo-image';
+import { useRouter } from 'expo-router';
 import React from 'react';
-import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { useTheme } from './ThemeContext';
+import { StyleSheet, Text, View } from 'react-native';
 
-export default function CustomDrawerContent() {
+export default function CustomDrawerContent(props: DrawerContentComponentProps) {
   const { colors } = useTheme();
+  const router = useRouter();
 
   return (
     <DrawerContentScrollView
+      {...props}
       contentContainerStyle={{ flex: 1, backgroundColor: colors.card }}
     >
       <View style={[styles.header, { borderBottomColor: colors.border }]}>
-        <Text style={[styles.title, { color: colors.tint }]}>SignSpeak</Text>
+        <Image
+          source={require('@/assets/images/signspeaklogo.jpg')}
+          style={styles.logo}
+          contentFit="contain"
+        />
+        <Text style={[styles.title, { color: colors.text }]}>SignSpeak</Text>
         <Text style={[styles.subtitle, { color: colors.textSecondary }]}>
           Offline ASL Assistant
         </Text>
       </View>
 
-      <DrawerRow icon="home" label="Translator" colors={colors} />
-      <DrawerRow icon="information-circle" label="How it works" colors={colors} />
+      <DrawerItem
+        label="Translator"
+        icon={({ color, size }) => <Ionicons name="home" size={size} color={color} />}
+        labelStyle={[styles.label, { color: colors.text }]}
+        activeTintColor={colors.tint}
+        inactiveTintColor={colors.textSecondary}
+        onPress={() => router.push('/')}
+      />
+      <DrawerItem
+        label="Vocabulary"
+        icon={({ color, size }) => <Ionicons name="list" size={size} color={color} />}
+        labelStyle={[styles.label, { color: colors.text }]}
+        activeTintColor={colors.tint}
+        inactiveTintColor={colors.textSecondary}
+        onPress={() => router.push('/vocabulary')}
+      />
+      <DrawerItem
+        label="How to Use"
+        icon={({ color, size }) => <Ionicons name="help-circle" size={size} color={color} />}
+        labelStyle={[styles.label, { color: colors.text }]}
+        activeTintColor={colors.tint}
+        inactiveTintColor={colors.textSecondary}
+        onPress={() => router.push('/how-to-use')}
+      />
     </DrawerContentScrollView>
-  );
-}
-
-function DrawerRow({
-  icon,
-  label,
-  colors,
-}: {
-  icon: keyof typeof Ionicons.glyphMap;
-  label: string;
-  colors: (typeof import('./ThemeContext').Colors)['dark'];
-}) {
-  return (
-    <TouchableOpacity
-      style={[styles.row, { borderBottomColor: colors.border }]}
-      activeOpacity={0.7}
-    >
-      <Ionicons name={icon} size={22} color={colors.tint} />
-      <Text style={[styles.rowLabel, { color: colors.text }]}>{label}</Text>
-    </TouchableOpacity>
   );
 }
 
 const styles = StyleSheet.create({
   header: {
-    padding: 28,
-    paddingTop: 56,
+    padding: 24,
+    paddingTop: 48,
     borderBottomWidth: 1,
     marginBottom: 8,
-  },
-  title: { fontSize: 22, fontWeight: '800' },
-  subtitle: { fontSize: 14, marginTop: 4 },
-  row: {
-    flexDirection: 'row',
     alignItems: 'center',
-    gap: 14,
-    paddingVertical: 16,
-    paddingHorizontal: 24,
-    borderBottomWidth: StyleSheet.hairlineWidth,
   },
-  rowLabel: { fontSize: 16, fontWeight: '600' },
+  logo: { width: 72, height: 72, marginBottom: 8 },
+  title: { fontSize: 22, fontWeight: '800' },
+  subtitle: { fontSize: 13, marginTop: 4 },
+  label: { fontSize: 16, fontWeight: '600', marginLeft: -8 },
 });

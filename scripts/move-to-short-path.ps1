@@ -1,4 +1,4 @@
-# Copy project to C:\dev\signspeak-app (avoids spaces + 260-char CMake paths on Windows)
+# Copies repo to D:\dev\signspeak-app — shorter path helps Windows CMake/NDK builds.
 $ErrorActionPreference = "Stop"
 $Src = Split-Path $PSScriptRoot -Parent
 $Dest = "D:\dev\signspeak-app"

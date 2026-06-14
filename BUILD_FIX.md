@@ -79,16 +79,19 @@ Install NDK **26.1.10909125** in Android Studio → SDK Manager → SDK Tools �
 
 ## `2 errors generated` / `no member named 'format' in namespace 'std'`
 
-Gradle uses a **cached** copy of React Native headers, not only `node_modules`:
+Gradle extracts **new** `react-android` prefab caches during the build (debug vs release use different transform folders). The patch must run **right before each CMake compile**, not only once at the start.
 
 ```powershell
 cd D:\dev\signspeak-app
+$env:GRADLE_USER_HOME = "$env:USERPROFILE\.gradle"
 node scripts/patch-rn-android.js
 Remove-Item -Recurse -Force .\android\app\.cxx -ErrorAction SilentlyContinue
-npx expo run:android
+npm run android
 ```
 
-`npm run android` runs the patch automatically. The build also re-patches before each CMake task.
+Use **`npm run android`** (not bare `npx expo run:android`) — it patches first.
+
+`android/build.gradle` now re-patches automatically before every `buildCMake` / `configureCMake` task.
 
 ---
 

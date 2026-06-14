@@ -1,11 +1,27 @@
-# One-time setup: copy TFLite model into the app
+# Copies trained landmarks.tflite + hand model into assets/models/ for the app.
+# Run once after clone if models are missing, or after retraining.
+# If assets/models/*.tflite are already in the repo, this script only verifies them.
 $ErrorActionPreference = "Stop"
 
-$HomeDir = "C:\Users\Hassaan Okarci"
 $AppRoot = Split-Path $PSScriptRoot -Parent
 $Dest = Join-Path $AppRoot "assets\models\sign_model.tflite"
+$HandDest = Join-Path $AppRoot "assets\models\hand_landmark_lite.tflite"
+
+# Optional override: set SIGNSPEAK_HOME to folder with landmarks.tflite / X_data.npy
+$HomeDir = if ($env:SIGNSPEAK_HOME) { $env:SIGNSPEAK_HOME } else { $env:USERPROFILE }
 
 New-Item -ItemType Directory -Force -Path (Split-Path $Dest) | Out-Null
+
+$signOk = (Test-Path $Dest) -and ((Get-Item $Dest).Length -gt 20000)
+$handOk = (Test-Path $HandDest) -and ((Get-Item $HandDest).Length -gt 100000)
+
+if ($signOk -and $handOk) {
+    Write-Host "Models already present in assets/models/ (from repo or prior setup)." -ForegroundColor Green
+    Write-Host ("  sign_model.tflite: " + (Get-Item $Dest).Length + " bytes")
+    Write-Host ("  hand_landmark_lite.tflite: " + (Get-Item $HandDest).Length + " bytes")
+    Write-Host "Next: npm install && npm run build:apk  (or npx expo run:android)"
+    exit 0
+}
 
 $Landmarks = Join-Path $HomeDir "landmarks.tflite"
 $Holistic = Join-Path $HomeDir "sign_language_model.tflite"
@@ -61,13 +77,38 @@ elseif (Test-Path $FinalDummy) {
     Copy-Model -Source $FinalDummy -Name "final_model.tflite (dummy)"
 }
 else {
-    throw ("No model found in " + $HomeDir + ". Need landmarks.tflite or X_data.npy")
+    throw ("No sign model found. Place sign_model.tflite in assets/models/, or landmarks.tflite / X_data.npy in " + $HomeDir)
 }
 
+if (-not (Test-Path $HandDest) -or (Get-Item $HandDest).Length -lt 100000) {
+    $HandUrls = @(
+        "https://storage.googleapis.com/mediapipe-assets/hand_landmark_lite.tflite",
+        "https://github.com/google/mediapipe/raw/master/mediapipe/modules/hand_landmark/hand_landmark_lite.tflite"
+    )
+    Write-Host "Downloading native hand landmark model (MediaPipe TFLite)..."
+    $ok = $false
+    foreach ($url in $HandUrls) {
+        try {
+            Invoke-WebRequest -Uri $url -OutFile $HandDest -UseBasicParsing
+            if ((Get-Item $HandDest).Length -gt 100000) {
+                $ok = $true
+                break
+            }
+        }
+        catch {
+            Write-Warning ("Download failed: " + $url)
+        }
+    }
+    if (-not $ok) {
+        throw "Could not download hand_landmark_lite.tflite - check internet and re-run setup.ps1"
+    }
+}
+Write-Host ("Hand model OK: " + (Get-Item $HandDest).Length + " bytes")
+
 $size = (Get-Item $Dest).Length
-if ($size -lt 50000) {
+if ($size -lt 20000) {
     Write-Host ""
-    Write-Host "ERROR: sign_model.tflite is only $size bytes (dummy/invalid)." -ForegroundColor Red
+    Write-Host "ERROR: sign_model.tflite is only $size bytes (too small / corrupt)." -ForegroundColor Red
     Write-Host "In Anaconda Prompt (base), run:" -ForegroundColor Yellow
     Write-Host "  cd /d D:\dev\signspeak-app"
     Write-Host "  python scripts\convert_keras_to_tflite.py"
@@ -76,7 +117,9 @@ if ($size -lt 50000) {
 }
 
 Write-Host ""
-Write-Host "Setup done. Model size: $size bytes" -ForegroundColor Green
+Write-Host "Setup done." -ForegroundColor Green
+Write-Host ("  sign_model.tflite: " + $size + " bytes")
+Write-Host ("  hand_landmark_lite.tflite: " + (Get-Item $HandDest).Length + " bytes")
 Write-Host "Next commands:"
 Write-Host ('  cd "' + $AppRoot + '"')
 Write-Host "  npm install"
