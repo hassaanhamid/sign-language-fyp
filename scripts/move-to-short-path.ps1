@@ -10,7 +10,7 @@ New-Item -ItemType Directory -Force -Path "C:\dev" | Out-Null
 if ($LASTEXITCODE -ge 8) { throw "robocopy failed with exit $LASTEXITCODE" }
 
 Write-Host ""
-Write-Host "Done. Open the SHORT path in Cursor and build from there:" -ForegroundColor Green
+Write-Host "Done. Open the SHORT path and build from there:" -ForegroundColor Green
 Write-Host "  cd $Dest"
 Write-Host "  npm install"
 Write-Host "  .\scripts\setup.ps1"

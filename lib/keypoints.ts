@@ -89,13 +89,14 @@ export function normalizeHandVector(vec: number[]): number[] {
 
 
 
+/** Horizontal flip in wrist-relative space: x → −x (NOT 1−x). */
 export function mirrorHandVector(vec: number[]): number[] {
 
   const out = vec.slice();
 
   for (let i = 0; i < 21; i++) {
 
-    out[i * 3] = 1 - (out[i * 3] ?? 0);
+    out[i * 3] = -(out[i * 3] ?? 0);
 
   }
 

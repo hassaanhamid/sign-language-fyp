@@ -8,7 +8,7 @@
     "ios": "expo run:ios",
     "lint": "expo lint",
     "setup": "powershell -ExecutionPolicy Bypass -File ./scripts/setup.ps1",
-    "extract:gifs": "python ./scripts/extract_wlasl_gifs.py",
+    "sync:vocab": "python ./scripts/sync_labels_from_vocab.py",
     "extract:landmarks": "python ./scripts/extract_landmarks_tflite.py",
     "extract:landmarks:mediapipe": "python ./scripts/extract_landmarks_npy.py",
     "export:model": "python ./scripts/export_landmarks_tflite.py",

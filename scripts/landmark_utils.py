@@ -26,8 +26,9 @@ def normalize_sequence(seq: np.ndarray) -> np.ndarray:
 
 
 def mirror_frame(frame: np.ndarray) -> np.ndarray:
+    """Horizontal flip in wrist-relative space: x → −x (must match lib/keypoints.ts)."""
     out = frame.reshape(21, 3).copy()
-    out[:, 0] = 1.0 - out[:, 0]
+    out[:, 0] = -out[:, 0]
     return out.reshape(-1)
 
 

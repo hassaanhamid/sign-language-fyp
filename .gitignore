@@ -30,7 +30,14 @@ Thumbs.db
 # Expo generated type stub (recreated on `expo start`)
 expo-env.d.ts
 
+# --- Personal phone finetune videos (NEVER push to GitHub) ---
+# Keep README only; ignore all clips and local extract receipts.
+data/phone_finetune/**
+!data/phone_finetune/README.md
+# Local extract bookkeeping (may live under phone_finetune/)
+**/_extracted_receipt.json
+
 # --- Committed on purpose (NOT ignored) ---
-# assets/          — GIFs, icons, sign_model.tflite, hand_landmark_lite.tflite
+# assets/          — WLASL GIFs, icons, sign_model.tflite, hand_landmark_lite.tflite
 # scripts/         — Python training + build scripts
 # plugins/         — Expo config plugins

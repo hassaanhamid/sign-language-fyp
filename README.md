@@ -310,6 +310,9 @@ No secrets or API keys are stored in the repository.
 | Document | Purpose |
 |----------|---------|
 | [CODEMAP.md](./CODEMAP.md) | Team code tour |
+| [docs/DEMO_QA.md](./docs/DEMO_QA.md) | General demo & viva Q&A |
+| [docs/TECHNICAL_VIVA_QA.md](./docs/TECHNICAL_VIVA_QA.md) | Expert CS/ML viva (Conv1D, architecture, TFLite) |
+| [docs/ACCURACY_WORKFLOW.md](./docs/ACCURACY_WORKFLOW.md) | Offline accuracy improvement before external eval |
 | [scripts/RETRAIN.md](./scripts/RETRAIN.md) | Model training steps |
 | [BUILD_FIX.md](./BUILD_FIX.md) | Windows native build fixes |
 | [USER_SETUP.md](./USER_SETUP.md) | Short checklist (legacy) |

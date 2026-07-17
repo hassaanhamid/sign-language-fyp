@@ -28,9 +28,13 @@ HOME = Path(r"C:\Users\Hassaan Okarci")
 X_OUT = HOME / "X_data.npy"
 Y_OUT = HOME / "y_data.npy"
 
-# Every Nth frame — enough motion for 30-step windows, much faster than all frames.
-FRAME_STRIDE = 2
-MAX_FRAMES_PER_VIDEO = 90
+# Every Nth frame — stride 1 = denser motion (slower extract, better accuracy).
+FRAME_STRIDE = 1
+MAX_FRAMES_PER_VIDEO = 120
+
+# Training-only: extra pass per video with brightness/blur/noise/crop jitter (not on phone).
+TRAINING_AUGMENT_PASS = True
+AUGMENT_CROP_JITTER = 0.04
 
 
 def _load_tflite_interpreter(model_path: Path):
@@ -75,7 +79,11 @@ class HandRunner:
         return parse_hand_output(out)
 
 
-def process_video(video_path: Path, runner: HandRunner) -> list[np.ndarray]:
+def process_video(
+    video_path: Path,
+    runner: HandRunner,
+    rng: np.random.Generator | None = None,
+) -> list[np.ndarray]:
     cap = cv2.VideoCapture(str(video_path))
     raw_frames: list[np.ndarray] = []
     frame_idx = 0
@@ -84,7 +92,11 @@ def process_video(video_path: Path, runner: HandRunner) -> list[np.ndarray]:
         if not ret:
             break
         if frame_idx % FRAME_STRIDE == 0:
-            hand_in = frame_bgr_to_hand_input(frame)
+            hand_in = frame_bgr_to_hand_input(
+                frame,
+                rng=rng,
+                crop_jitter=AUGMENT_CROP_JITTER if rng is not None else 0.0,
+            )
             vec = runner.run(hand_in)
             if vec is not None:
                 raw_frames.append(vec)
@@ -110,7 +122,8 @@ def main() -> None:
     print(f"Extracting TFLite landmarks for {len(TARGET_CLASSES)} classes...")
     print(f"Classes: {', '.join(TARGET_CLASSES)}")
     print(f"Hand model: {HAND_MODEL}")
-    print(f"Frame stride: every {FRAME_STRIDE}, max {MAX_FRAMES_PER_VIDEO} frames/video\n")
+    print(f"Frame stride: every {FRAME_STRIDE}, max {MAX_FRAMES_PER_VIDEO} frames/video")
+    print(f"Training augment pass: {TRAINING_AUGMENT_PASS} (lighting/blur/noise — not on phone)\n")
 
     content = json.loads(JSON_PATH.read_text(encoding="utf-8"))
     t0 = time.time()
@@ -128,13 +141,20 @@ def main() -> None:
             if not video_path.exists():
                 continue
 
-            raw_frames = process_video(video_path, runner)
+            raw_frames = process_video(video_path, runner, rng=None)
             if not raw_frames:
                 continue
 
             for window in sequence_windows(raw_frames):
                 data.append(normalize_sequence(window))
                 labels.append(class_index)
+
+            if TRAINING_AUGMENT_PASS:
+                aug_rng = np.random.default_rng(hash(instance["video_id"]) % (2**32))
+                raw_aug = process_video(video_path, runner, rng=aug_rng)
+                for window in sequence_windows(raw_aug):
+                    data.append(normalize_sequence(window))
+                    labels.append(class_index)
 
             if n == 1 or n % 10 == 0 or n == len(instances):
                 print(f"      {n}/{len(instances)} videos, {len(data)} windows so far", flush=True)
@@ -153,6 +173,12 @@ def main() -> None:
     for i, word in enumerate(TARGET_CLASSES):
         count = int((y == i).sum())
         print(f"  {word}: {count} windows")
+
+    empty = [TARGET_CLASSES[i] for i in range(len(TARGET_CLASSES)) if int((y == i).sum()) == 0]
+    if empty:
+        print(f"\nERROR: {len(empty)} classes have ZERO windows: {', '.join(empty[:8])}...")
+        print("Run: python scripts\\wlasl_vocab.py  then sync_labels and re-extract.")
+        sys.exit(1)
 
 
 if __name__ == "__main__":

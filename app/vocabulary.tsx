@@ -16,7 +16,7 @@ export default function VocabularyScreen() {
     <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]}>
       <AppHeader title="Vocabulary" showThemeToggle={false} />
       <View style={styles.hero}>
-        <Text style={[styles.heroTitle, { color: colors.text }]}>15 trained glosses</Text>
+        <Text style={[styles.heroTitle, { color: colors.text }]}>{SIGN_LABELS.length} trained glosses</Text>
         <Text style={[styles.heroSub, { color: colors.textSecondary }]}>
           Sign-to-Text and Text-to-Sign only recognize these WLASL words.
         </Text>

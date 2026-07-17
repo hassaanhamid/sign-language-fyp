@@ -49,7 +49,7 @@ export default function HowToUseScreen() {
         <Step
           icon="videocam-outline"
           title="Camera"
-          body="Tap Record Sign, perform the full sign during the countdown, and keep one hand inside the on-screen box. Use plain background and even lighting."
+          body="Tap Record Sign, wait for Get ready… then perform the FULL sign while it says Signing now…. Keep one hand inside the on-screen box. Use a plain background and even lighting."
           colors={colors}
         />
 

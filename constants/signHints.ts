@@ -1,18 +1,23 @@
 /**
  * Optional short descriptions for each sign (UI hints / demo copy).
- * Not used by the ML pipeline.
+ * Keys must be valid SignLabel values. Not used by the ML pipeline.
  */
 import type { SignLabel } from './labels';
 
-/** Optional motion cues for demo fallback text. */
+/** Optional one-handed motion cues. */
 export const SIGN_HINTS: Partial<Record<SignLabel, string>> = {
-  book: 'Hands open like opening a book',
-  drink: 'C-shaped hand to mouth',
-  computer: 'Type on keyboard with both hands',
-  before: 'Point forward, then back in time',
-  chair: 'Outline chair seat and back',
-  go: 'Point or wave forward',
-  who: 'Circle index finger near cheek',
-  cool: 'Fingers brush up from arm',
-  finish: 'Wrist twist with flat hands',
+  drink: 'C-shaped hand tips toward mouth',
+  eat: 'Flat-O hand taps the lips',
+  who: 'Index circles near the chin/lips',
+  candy: 'Index twists on the cheek',
+  deaf: 'Index points ear then mouth',
+  fine: 'Thumb of open hand taps the chest',
+  yes: 'Fist nods like a head',
+  no: 'Index + middle tap thumb',
+  mother: 'Thumb of open hand taps the chin',
+  father: 'Thumb of open hand taps the forehead',
+  hot: 'Claw hand twists away from mouth',
+  water: 'W-hand taps the chin',
+  where: 'Index finger shakes side to side',
+  go: 'Index finger points forward',
 };

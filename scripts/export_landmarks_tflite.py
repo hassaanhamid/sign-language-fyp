@@ -55,7 +55,7 @@ def augment_batch(X: np.ndarray, y: np.ndarray, rng: np.random.Generator) -> tup
     if rng.random() < 0.5:
       for t in range(X_aug.shape[1]):
         X_aug[i, t] = mirror_frame(X_aug[i, t])
-    X_aug[i] += rng.normal(0, 0.015, X_aug[i].shape).astype(np.float32)
+    X_aug[i] += rng.normal(0, 0.03, X_aug[i].shape).astype(np.float32)
   return X_aug, y_aug
 
 
@@ -106,22 +106,23 @@ def main() -> None:
     X_train, X_test, y_train, y_test = stratified_split(X, y, test_size=0.2, seed=42)
 
     rng = np.random.default_rng(42)
-    X_aug, y_aug = augment_batch(X_train, y_train, rng)
-    X_train = np.concatenate([X_train, X_aug], axis=0)
-    y_train = np.concatenate([y_train, y_aug], axis=0)
+    X_aug1, y_aug1 = augment_batch(X_train, y_train, rng)
+    X_aug2, y_aug2 = augment_batch(X_train, y_train, rng)
+    X_train = np.concatenate([X_train, X_aug1, X_aug2], axis=0)
+    y_train = np.concatenate([y_train, y_aug1, y_aug2], axis=0)
 
-    # Conv1D-only — converts cleanly to on-device TFLite (no LSTM).
+    # Conv1D — exports cleanly to TFLite on device.
     inputs = tf.keras.layers.Input(shape=(30, 63))
-    x = tf.keras.layers.Conv1D(64, 3, padding="same", activation="relu")(inputs)
+    x = tf.keras.layers.Conv1D(96, 3, padding="same", activation="relu")(inputs)
     x = tf.keras.layers.BatchNormalization()(x)
-    x = tf.keras.layers.Conv1D(64, 3, padding="same", activation="relu")(x)
+    x = tf.keras.layers.Conv1D(96, 3, padding="same", activation="relu")(x)
     x = tf.keras.layers.MaxPooling1D(2)(x)
     x = tf.keras.layers.Conv1D(128, 3, padding="same", activation="relu")(x)
     x = tf.keras.layers.BatchNormalization()(x)
     x = tf.keras.layers.Conv1D(128, 3, padding="same", activation="relu")(x)
     x = tf.keras.layers.GlobalAveragePooling1D()(x)
-    x = tf.keras.layers.Dense(128, activation="relu")(x)
-    x = tf.keras.layers.Dropout(0.4)(x)
+    x = tf.keras.layers.Dense(160, activation="relu")(x)
+    x = tf.keras.layers.Dropout(0.45)(x)
     outputs = tf.keras.layers.Dense(num_classes, activation="softmax")(x)
     model = tf.keras.Model(inputs, outputs)
 
@@ -133,7 +134,7 @@ def main() -> None:
 
     callbacks = [
         tf.keras.callbacks.EarlyStopping(
-            monitor="val_accuracy", patience=8, restore_best_weights=True
+            monitor="val_accuracy", patience=12, restore_best_weights=True
         ),
         tf.keras.callbacks.ReduceLROnPlateau(
             monitor="val_loss", factor=0.5, patience=4, min_lr=1e-5
@@ -145,8 +146,8 @@ def main() -> None:
     model.fit(
         X_train,
         y_train,
-        epochs=60,
-        batch_size=32,
+        epochs=100,
+        batch_size=24,
         validation_data=(X_test, y_test),
         callbacks=callbacks,
         class_weight=class_weight,

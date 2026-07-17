@@ -1,7 +1,6 @@
 /**
  * Camera capture for Sign→Text.
- * Records ~8 frames during countdown, runs hand landmarks + sign classifier per frame,
- * then returns the best prediction via onTranslation.
+ * Get ready countdown, then dense stills during Signing now… → landmarks → classifier.
  */
 import { CameraView, useCameraPermissions } from 'expo-camera';
 
@@ -14,9 +13,11 @@ import { useNativeHandLandmarks } from '@/hooks/useNativeHandLandmarks';
 import { useSignRecognizer } from '@/hooks/useSignRecognizer';
 
 import { handKeypointsToVector } from '@/lib/keypoints';
+import type { HandKeypoint } from '@/lib/keypoints';
 
 import { delay, withTimeout } from '@/lib/withTimeout';
 
+import { HandSkeleton } from './HandSkeleton';
 import { useTheme } from './ThemeContext';
 
 
@@ -35,11 +36,12 @@ type Props = {
 
 const PHOTO_TIMEOUT_MS = 5000;
 const HAND_TIMEOUT_MS = 4000;
-const COUNTDOWN = 3;
-const COUNTDOWN_MS = 800;
-const MOTION_SAMPLES = 8;
-const SAMPLE_GAP_MS = 120;
-const MIN_HAND_SCORE = 0.3;
+const COUNTDOWN = 2;
+const COUNTDOWN_MS = 600;
+/** Keep short on phone — model resamples to 30; phone finetune matters more than 28 stills. */
+const MOTION_SAMPLES = 10;
+const SAMPLE_GAP_MS = 50;
+const MIN_HAND_SCORE = 0.22;
 
 function pickHandPictureSize(sizes: string[]): string | undefined {
   const targetArea = 480 * 360;
@@ -72,6 +74,9 @@ export function SignCamera({ facing, recordNonce, onTranslation }: Props) {
   const [cameraReady, setCameraReady] = useState(false);
 
   const [pictureSize, setPictureSize] = useState<string | undefined>();
+
+  // Skeleton of the best-detected frame from the last recording (visual feedback only).
+  const [bestKeypoints, setBestKeypoints] = useState<HandKeypoint[] | undefined>();
 
 
 
@@ -161,13 +166,14 @@ export function SignCamera({ facing, recordNonce, onTranslation }: Props) {
       try {
 
         resetTracking();
+        setBestKeypoints(undefined);
 
-        // 3-2-1 countdown — user performs sign during this + recording below.
+        // Brief ready beat — signing starts AFTER this (capture window next).
         for (let c = COUNTDOWN; c >= 1; c--) {
 
           if (cancelled) return;
 
-          setScanProgress(`Perform your sign… ${c}`);
+          setScanProgress(`Get ready… ${c}`);
 
           await delay(COUNTDOWN_MS);
 
@@ -181,16 +187,18 @@ export function SignCamera({ facing, recordNonce, onTranslation }: Props) {
 
         let bestDebug = 'No hand in recording';
 
-        // Snap MOTION_SAMPLES photos → hand landmarks → 63-dim vectors per frame.
+        let bestFrameKeypoints: HandKeypoint[] | undefined;
+
+        // Dense stills across the recording window (~1.5–3 s depending on phone).
         for (let i = 0; i < MOTION_SAMPLES; i++) {
           if (cancelled) return;
-          setScanProgress(`Recording motion… ${i + 1}/${MOTION_SAMPLES}`);
+          setScanProgress(`Signing now… ${i + 1}/${MOTION_SAMPLES}`);
 
           try {
             const photo = await withTimeout(
               cam.takePictureAsync({
-                quality: 0.35,
-                skipProcessing: true,
+                quality: 0.65,
+                skipProcessing: false,
                 shutterSound: false,
               }),
               PHOTO_TIMEOUT_MS,
@@ -206,9 +214,12 @@ export function SignCamera({ facing, recordNonce, onTranslation }: Props) {
                 );
                 if (hand.keypoints?.length && hand.score >= MIN_HAND_SCORE) {
                   motionFrames.push(handKeypointsToVector(hand.keypoints));
+                  // Live skeleton: update overlay on every detected frame during recording.
+                  setBestKeypoints(hand.keypoints);
                   if (hand.score > bestScore) {
                     bestScore = hand.score;
                     bestDebug = hand.debug;
+                    bestFrameKeypoints = hand.keypoints;
                   }
                 }
               } catch {
@@ -225,6 +236,10 @@ export function SignCamera({ facing, recordNonce, onTranslation }: Props) {
         }
 
 
+
+        if (bestFrameKeypoints) {
+          setBestKeypoints(bestFrameKeypoints);
+        }
 
         // Classifier picks best label from the motion sequence (see useSignRecognizer).
         await recognizeFromFrames(
@@ -306,9 +321,13 @@ export function SignCamera({ facing, recordNonce, onTranslation }: Props) {
 
           ? `${state.label} (${Math.round(state.confidence * 100)}%)`
 
+          : state.status === 'uncertain'
+
+            ? state.scanHint ?? 'Uncertain — try again'
+
           : state.status === 'no_hand'
 
-            ? 'No hand detected'
+            ? state.scanHint ?? 'No hand detected'
 
             : state.status === 'error'
 
@@ -386,6 +405,16 @@ export function SignCamera({ facing, recordNonce, onTranslation }: Props) {
 
         <View style={[styles.frame, { borderColor: colors.tint }]} />
 
+        {bestKeypoints ? (
+          <View style={styles.skeletonWrap} pointerEvents="none">
+            <HandSkeleton
+              keypoints={bestKeypoints}
+              size={220}
+              mirror={facing === 'front'}
+            />
+          </View>
+        ) : null}
+
         <Text style={styles.overlayText}>{overlayMain}</Text>
 
         {state.handDebug ? (
@@ -460,6 +489,14 @@ const styles = StyleSheet.create({
 
     opacity: 0.85,
 
+  },
+
+  skeletonWrap: {
+    position: 'absolute',
+    top: 40,
+    left: 0,
+    right: 0,
+    alignItems: 'center',
   },
 
   overlayText: {

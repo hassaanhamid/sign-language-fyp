@@ -1,6 +1,5 @@
 # Copies trained landmarks.tflite + hand model into assets/models/ for the app.
 # Run once after clone if models are missing, or after retraining.
-# If assets/models/*.tflite are already in the repo, this script only verifies them.
 $ErrorActionPreference = "Stop"
 
 $AppRoot = Split-Path $PSScriptRoot -Parent
@@ -14,16 +13,26 @@ New-Item -ItemType Directory -Force -Path (Split-Path $Dest) | Out-Null
 
 $signOk = (Test-Path $Dest) -and ((Get-Item $Dest).Length -gt 20000)
 $handOk = (Test-Path $HandDest) -and ((Get-Item $HandDest).Length -gt 100000)
+$Landmarks = Join-Path $HomeDir "landmarks.tflite"
+$homeLandmarksNewer = (Test-Path $Landmarks) -and (
+    -not (Test-Path $Dest) -or ((Get-Item $Landmarks).LastWriteTime -gt (Get-Item $Dest).LastWriteTime)
+)
+
+# After retrain, always copy newer landmarks.tflite from home (do not skip with stale model).
+if ($homeLandmarksNewer) {
+    Write-Host "Found newer landmarks.tflite in $HomeDir - copying into app..." -ForegroundColor Cyan
+    Copy-Item -Force $Landmarks $Dest
+    $signOk = $true
+}
 
 if ($signOk -and $handOk) {
-    Write-Host "Models already present in assets/models/ (from repo or prior setup)." -ForegroundColor Green
+    Write-Host "Models OK in assets/models/." -ForegroundColor Green
     Write-Host ("  sign_model.tflite: " + (Get-Item $Dest).Length + " bytes")
     Write-Host ("  hand_landmark_lite.tflite: " + (Get-Item $HandDest).Length + " bytes")
-    Write-Host "Next: npm install && npm run build:apk  (or npx expo run:android)"
+    Write-Host "Next: npm run build:apk  (rebuild APK after any model change)"
     exit 0
 }
 
-$Landmarks = Join-Path $HomeDir "landmarks.tflite"
 $Holistic = Join-Path $HomeDir "sign_language_model.tflite"
 $FinalDummy = Join-Path $HomeDir "final_model.tflite"
 $XData = Join-Path $HomeDir "X_data.npy"
@@ -43,7 +52,7 @@ if (Test-Path $Landmarks) {
 }
 elseif (Test-Path $XData) {
     Write-Host "landmarks.tflite not found. Exporting from X_data.npy..."
-    Write-Host "Installing Python deps if needed (numpy, tensorflow, scikit-learn)..."
+    Write-Host "Installing Python deps if needed (numpy tensorflow scikit-learn)..."
     python -m pip install numpy tensorflow scikit-learn --quiet
     $exportScript = Join-Path $PSScriptRoot "export_landmarks_tflite.py"
     python $exportScript
@@ -73,7 +82,6 @@ elseif (Test-Path $Holistic) {
 }
 elseif (Test-Path $FinalDummy) {
     Write-Warning "Using final_model.tflite - this is a DUMMY file (30x126)."
-    Write-Warning "Re-run wlasl to npy.ipynb for a real model if results are wrong."
     Copy-Model -Source $FinalDummy -Name "final_model.tflite (dummy)"
 }
 else {
@@ -111,7 +119,7 @@ if ($size -lt 20000) {
     Write-Host "ERROR: sign_model.tflite is only $size bytes (too small / corrupt)." -ForegroundColor Red
     Write-Host "In Anaconda Prompt (base), run:" -ForegroundColor Yellow
     Write-Host "  cd /d D:\dev\signspeak-app"
-    Write-Host "  python scripts\convert_keras_to_tflite.py"
+    Write-Host "  python scripts\export_landmarks_tflite.py"
     Write-Host "  powershell -ExecutionPolicy Bypass -File .\scripts\setup.ps1"
     exit 1
 }
@@ -123,4 +131,4 @@ Write-Host ("  hand_landmark_lite.tflite: " + (Get-Item $HandDest).Length + " by
 Write-Host "Next commands:"
 Write-Host ('  cd "' + $AppRoot + '"')
 Write-Host "  npm install"
-Write-Host "  npx expo run:android"
+Write-Host "  npm run build:apk"

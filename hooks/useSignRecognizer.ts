@@ -26,7 +26,7 @@ const MIN_MODEL_BYTES = 20_000;
 export type RecognitionState = {
   label: string;
   confidence: number;
-  status: 'loading' | 'idle' | 'scanning' | 'no_hand' | 'ready' | 'error';
+  status: 'loading' | 'idle' | 'scanning' | 'no_hand' | 'uncertain' | 'ready' | 'error';
   scanHint?: string;
   handDebug?: string;
   error?: string;
@@ -110,7 +110,7 @@ export function useSignRecognizer() {
           ? {
               ...s,
               status: 'idle',
-              scanHint: 'Tap Record Sign and perform the full sign during countdown + recording',
+              scanHint: 'Tap Record Sign — after Get ready, perform the full sign during Signing now…',
             }
           : s,
       );
@@ -157,7 +157,10 @@ export function useSignRecognizer() {
         const probs = await classifyBestMirror(tfModel.model, rawFrames, mirrorX);
 
         if (probs.length !== SIGN_LABELS.length) {
-          setModelError('Wrong model shape — re-run setup.ps1');
+          setModelError(
+            `Model has ${probs.length} classes but app expects ${SIGN_LABELS.length}. ` +
+              'Retrain (export_landmarks_tflite.py), run setup.ps1, rebuild APK.',
+          );
           return;
         }
 
@@ -171,13 +174,14 @@ export function useSignRecognizer() {
         }
 
         setState({
-          label: confident ? bestLabel : lastStableRef.current,
+          // Always surface top guess so live testing is honest about what the model thinks.
+          label: bestLabel,
           confidence,
-          status: confident ? 'ready' : 'no_hand',
-          handDebug: `${handDebug} · ${validCount} motion frames`,
+          status: confident ? 'ready' : 'uncertain',
+          handDebug: `${handDebug} · ${validCount} motion frames · margin ${margin.toFixed(2)}`,
           scanHint: confident
             ? undefined
-            : `Uncertain (${Math.round(confidence * 100)}% ${bestLabel}) — slower sign, plain background`,
+            : `Best guess: ${bestLabel} (${Math.round(confidence * 100)}%, margin ${Math.round(margin * 100)}) — try again slower`,
         });
       } catch (e) {
         console.warn('Sign model failed', e);
