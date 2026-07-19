@@ -245,19 +245,6 @@ Full details: **[scripts/RETRAIN.md](./scripts/RETRAIN.md)**
 
 ---
 
-## Vocabulary (15 words)
-
-The classifier only knows these glosses (order matters — index 0–14):
-
-`book`, `drink`, `computer`, `before`, `chair`, `go`, `clothes`, `who`, `candy`, `cousin`, `deaf`, `fine`, `help`, `no`, `yes`
-
-Defined in:
-
-- `constants/labels.ts` (app)
-- `scripts/wlasl_vocab.py` (training)
-
----
-
 ## Project structure
 
 ```
@@ -342,9 +329,3 @@ No secrets or API keys are stored in the repository.
 - **hand_landmark_lite.tflite** — 21 hand joints (63 numbers per frame)
 - **sign_model.tflite** — Conv1D classifier (30 frames × 63 features → 15 classes)
 - **Python / TensorFlow** — offline training pipeline in `scripts/`
-
----
-
-## License / academic use
-
-FYP project — adjust license and GitHub URL before public release.
